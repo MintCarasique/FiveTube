@@ -1,0 +1,355 @@
+#import "FTPlayerView.h"
+#import "FTCore.h"
+#import "FTSkin.h"
+#import "FTUI.h"
+#import <AVFoundation/AVFoundation.h>
+
+static void *kStatus = &kStatus, *kBuffer = &kBuffer;
+
+@interface FTPlayerView () {
+    AVPlayer *_player;
+    AVPlayerItem *_item;
+    AVPlayerLayer *_layer;
+    id _timer;
+    double _startAt, _lastTick;
+    BOOL _wantsPlay, _dragging, _seeking;
+    UIView *_controls, *_bottom;
+    UISlider *_slider;
+    UILabel *_now, *_total, *_caption, *_error;
+    FTButton *_playButton, *_back10, *_forward10, *_full, *_quality, *_cc, *_retry;
+    UIActivityIndicatorView *_spinner;
+    NSUInteger _hideToken;
+    NSUInteger _cueIndex;
+}
+@end
+
+@implementation FTPlayerView
+
+- (id)initWithFrame:(CGRect)f {
+    if (!(self = [super initWithFrame:f])) return nil;
+    self.backgroundColor = [UIColor blackColor];
+    self.clipsToBounds = YES;
+    _layer = [AVPlayerLayer playerLayerWithPlayer:nil];
+    [self.layer addSublayer:_layer];
+
+    _caption = FTLabel(20, YES, [UIColor whiteColor]);
+    _caption.numberOfLines = 0;
+    _caption.textAlignment = FTAlignCenter;
+    _caption.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7f];
+    _caption.hidden = YES;
+    [self addSubview:_caption];
+
+    _controls = [[UIView alloc] initWithFrame:self.bounds];
+    _controls.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35f];
+    [self addSubview:_controls];
+    _playButton = [FTButton icon:FTIconPlay label:nil target:self action:@selector(toggle)];
+    _playButton.accessibilityLabel = @"Воспроизведение";
+    _back10 = [FTButton icon:FTIconRewind label:nil target:self action:@selector(skipBack)];
+    _back10.accessibilityLabel = @"Назад на 10 секунд";
+    _forward10 = [FTButton icon:FTIconForward label:nil target:self action:@selector(skipForward)];
+    _forward10.accessibilityLabel = @"Вперёд на 10 секунд";
+    _bottom = [[UIView alloc] initWithFrame:CGRectZero];
+    _bottom.backgroundColor = [UIColor colorWithPatternImage:[FTSkin glossBar]];
+    _bottom.alpha = 0.9f;
+    _slider = [[UISlider alloc] initWithFrame:CGRectZero];
+    [_slider setMinimumTrackImage:[FTSkin track:YES] forState:UIControlStateNormal];
+    [_slider setMaximumTrackImage:[FTSkin track:NO] forState:UIControlStateNormal];
+    [_slider setThumbImage:[FTSkin knob] forState:UIControlStateNormal];
+    [_slider addTarget:self action:@selector(dragBegan) forControlEvents:UIControlEventTouchDown];
+    [_slider addTarget:self action:@selector(dragMoved) forControlEvents:UIControlEventValueChanged];
+    [_slider addTarget:self action:@selector(dragEnded) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    _now = FTLabel(13, YES, [UIColor whiteColor]);
+    _now.textAlignment = FTAlignCenter;
+    _total = FTLabel(13, NO, [UIColor whiteColor]);
+    _total.textAlignment = FTAlignCenter;
+    _full = [FTButton icon:FTIconExpand label:nil target:self action:@selector(tapFull)];
+    _full.accessibilityLabel = @"На весь экран";
+    _quality = [FTButton icon:FTIconGear label:nil target:self action:@selector(tapQuality)];
+    _quality.accessibilityLabel = @"Качество";
+    _cc = [FTButton icon:FTIconCaptions label:nil target:self action:@selector(tapCaptions)];
+    _cc.accessibilityLabel = @"Субтитры";
+    for (UIView *v in [NSArray arrayWithObjects:_playButton, _back10, _forward10, _bottom, nil]) [_controls addSubview:v];
+    for (UIView *v in [NSArray arrayWithObjects:_slider, _now, _total, _full, _quality, _cc, nil]) [_bottom addSubview:v];
+
+    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    [self addSubview:_spinner];
+    _error = FTLabel(16, NO, [FTTheme light]);
+    _error.numberOfLines = 0;
+    _error.textAlignment = FTAlignCenter;
+    [self addSubview:_error];
+    _retry = [FTButton icon:FTIconNone label:@"Повторить" target:self action:@selector(tapRetry)];
+    _retry.filled = YES;
+    _retry.hidden = YES;
+    [self addSubview:_retry];
+    self.hasCaptions = NO;
+    return self;
+}
+
+- (void)dealloc { [self stop]; }
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect b = self.bounds;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _layer.frame = b;
+    [CATransaction commit];
+    _controls.frame = b;
+    CGPoint c = CGPointMake(floorf(b.size.width / 2), floorf(b.size.height / 2));
+    _spinner.center = c;
+    _playButton.frame = CGRectMake(c.x - 36, c.y - 36, 72, 72);
+    _back10.frame = CGRectMake(c.x - 150, c.y - 30, 60, 60);
+    _forward10.frame = CGRectMake(c.x + 90, c.y - 30, 60, 60);
+    _error.frame = CGRectMake(40, c.y - 80, b.size.width - 80, 80);
+    _retry.frame = CGRectMake(c.x - 70, c.y + 12, 140, 44);
+    _bottom.frame = CGRectMake(0, b.size.height - 49, b.size.width, 49);
+    CGFloat right = b.size.width - 4;
+    for (FTButton *x in [NSArray arrayWithObjects:_full, _quality, _cc, nil]) {
+        if (x.hidden) continue;
+        x.frame = CGRectMake(right - 44, 2, 44, 44);
+        right -= 46;
+    }
+    _total.frame = CGRectMake(right - 64, 0, 64, 48);
+    _now.frame = CGRectMake(4, 0, 64, 48);
+    _slider.frame = CGRectMake(72, 2, MAX(10, right - 64 - 76), 44);
+    [self layoutCaption];
+}
+
+- (void)layoutCaption {
+    CGFloat max = self.bounds.size.width * 0.8f;
+    _caption.font = [UIFont boldSystemFontOfSize:_fullscreen ? 26 : 19];
+    CGSize s = [_caption.text sizeWithFont:_caption.font constrainedToSize:CGSizeMake(max, 160) lineBreakMode:FTBreakWords];
+    CGFloat w = ceilf(s.width) + 16, h = ceilf(s.height) + 6;
+    _caption.frame = CGRectMake(floorf((self.bounds.size.width - w) / 2), self.bounds.size.height - h - (_controls.hidden ? 20 : 56), w, h);
+}
+
+#pragma mark Playback
+
+- (double)position {
+    if (!_item) return 0;
+    double t = CMTimeGetSeconds([_player currentTime]);
+    return _startAt > 0 ? _startAt : (t > 0 ? t : 0);
+}
+- (double)length {
+    double d = _item ? CMTimeGetSeconds([_item duration]) : 0;
+    return d > 0 && d < 1e7 ? d : _knownLength;
+}
+- (BOOL)playing { return _wantsPlay; }
+- (UIView *)qualityButton { return _quality; }
+- (UIView *)captionsButton { return _cc; }
+
+- (void)load:(NSURL *)url at:(double)seconds {
+    [self dropItem];
+    _error.text = nil;
+    _retry.hidden = YES;
+    _playButton.hidden = NO;
+    _startAt = seconds;
+    _lastTick = 0;
+    _item = [AVPlayerItem playerItemWithURL:url];
+    [_item addObserver:self forKeyPath:@"status" options:0 context:kStatus];
+    [_item addObserver:self forKeyPath:@"playbackLikelyToKeepUp" options:0 context:kBuffer];
+    [_item addObserver:self forKeyPath:@"playbackBufferEmpty" options:0 context:kBuffer];
+    NSNotificationCenter *n = [NSNotificationCenter defaultCenter];
+    [n addObserver:self selector:@selector(ended) name:AVPlayerItemDidPlayToEndTimeNotification object:_item];
+    [n addObserver:self selector:@selector(broke:) name:AVPlayerItemFailedToPlayToEndTimeNotification object:_item];
+    _player = [AVPlayer playerWithPlayerItem:_item];
+    _player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
+#if TARGET_OS_SIMULATOR
+    _player.muted = YES;   // test runs on the Mac stay silent
+#endif
+    [_layer setPlayer:_player];
+    __weak FTPlayerView *weak = self;
+    _timer = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, 4) queue:dispatch_get_main_queue() usingBlock:^(CMTime t) { [weak tick]; }];
+    [_spinner startAnimating];
+    [self play];
+}
+
+- (void)dropItem {
+    if (!_item) return;
+    [_player pause];
+    [_player removeTimeObserver:_timer];
+    _timer = nil;
+    [_item removeObserver:self forKeyPath:@"status"];
+    [_item removeObserver:self forKeyPath:@"playbackLikelyToKeepUp"];
+    [_item removeObserver:self forKeyPath:@"playbackBufferEmpty"];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_layer setPlayer:nil];
+    [_player replaceCurrentItemWithPlayerItem:nil];
+    _item = nil;
+    _player = nil;
+    _seeking = NO;
+}
+
+- (void)stop {
+    _wantsPlay = NO;
+    _hideToken++;
+    [self dropItem];
+}
+
+- (void)waiting {
+    [self stop];
+    _cues = nil;
+    _caption.hidden = YES;
+    _error.text = nil;
+    _retry.hidden = YES;
+    _playButton.hidden = YES;
+    _slider.value = 0;
+    _now.text = _total.text = @"";
+    [_spinner startAnimating];
+}
+
+- (void)fail:(NSString *)message {
+    [self stop];
+    [_spinner stopAnimating];
+    _playButton.hidden = YES;
+    _error.text = message;
+    _retry.hidden = NO;
+}
+
+- (void)play {
+    _wantsPlay = YES;
+    [_player play];
+    _playButton.icon = FTIconPause;
+    [self hideSoon];
+}
+- (void)pause {
+    _wantsPlay = NO;
+    [_player pause];
+    [_spinner stopAnimating];
+    _playButton.icon = FTIconPlay;
+    [self showControls:YES];
+}
+- (void)toggle {
+    if (!_item) return;
+    if (_wantsPlay) { [self pause]; return; }
+    if (!_live && self.length > 0 && self.position >= self.length - 1) [self seek:0];
+    [self play];
+}
+
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    if (context != kStatus && context != kBuffer) { [super observeValueForKeyPath:path ofObject:object change:change context:context]; return; }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (object != self->_item) return;
+        if (context == kStatus) [self statusChanged]; else [self bufferChanged];
+    });
+}
+
+- (void)statusChanged {
+    if (_item.status == AVPlayerItemStatusFailed) {
+        NSLog(@"FiveTube: player error %@", _item.error);
+        [self fail:[NSString stringWithFormat:@"Не удалось воспроизвести видео. %@", [_item.error localizedDescription] ?: @""]];
+    } else if (_item.status == AVPlayerItemStatusReadyToPlay) {
+        if (_startAt > 0) { double t = _startAt; _startAt = 0; [self seek:t]; }
+        if (_wantsPlay) [_player play];
+    }
+}
+
+- (void)bufferChanged {
+    // AVPlayer on iOS 5 pauses itself when the buffer runs dry and does not resume on its own.
+    if (_item.playbackLikelyToKeepUp) {
+        if (!_wantsPlay) [_spinner stopAnimating];
+        else if (_player.rate == 0) [_player play];
+    } else if (_item.playbackBufferEmpty) {
+        [_spinner startAnimating];
+    }
+}
+
+- (void)broke:(NSNotification *)n {
+    double at = self.position;
+    [self fail:@"Соединение прервалось."];
+    _startAt = at;
+}
+
+- (void)ended {
+    _wantsPlay = NO;
+    _playButton.icon = FTIconPlay;
+    [self showControls:YES];
+    [_delegate playerDidFinish:self];
+}
+
+- (void)seek:(double)t {
+    if (!_item) return;
+    double len = self.length;
+    t = MAX(0, len > 0 ? MIN(t, len - 1) : t);
+    _seeking = YES;
+    _cueIndex = 0;
+    AVPlayerItem *item = _item;
+    __weak FTPlayerView *weak = self;
+    [_item seekToTime:CMTimeMakeWithSeconds(t, 600) completionHandler:^(BOOL finished) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            FTPlayerView *me = weak;
+            if (!me || me->_item != item || !finished) return;
+            me->_seeking = NO;
+            [me tick];
+        });
+    }];
+}
+
+- (void)tick {
+    double now = self.position, len = self.length;
+    // A live stream reports a rate long before its first picture, so wait until the time really moves.
+    if (_startAt <= 0 && _player.rate > 0 && now > _lastTick && _lastTick > 0) [_spinner stopAnimating];
+    _lastTick = now;
+    if (!_dragging && !_seeking) {
+        _slider.value = len > 0 ? (float)(now / len) : 0;
+        _now.text = _live ? @"Эфир" : FTTimeString(now);
+    }
+    _total.text = _live ? @"" : FTTimeString(len);
+    [self showCueAt:now];
+}
+
+- (void)skipBack { [self seek:self.position - 10]; [self hideSoon]; }
+- (void)skipForward { [self seek:self.position + 10]; [self hideSoon]; }
+- (void)dragBegan { _dragging = YES; _hideToken++; }
+- (void)dragMoved { _now.text = FTTimeString(_slider.value * self.length); }
+- (void)dragEnded { _dragging = NO; [self seek:_slider.value * self.length]; [self hideSoon]; }
+
+- (void)detachPicture:(BOOL)detach { [_layer setPlayer:detach ? nil : _player]; }
+
+#pragma mark Subtitles
+
+- (void)setCues:(NSArray *)cues { _cues = cues; _cueIndex = 0; [self showCueAt:self.position]; }
+
+- (void)showCueAt:(double)t {
+    NSString *text = nil;
+    NSUInteger n = [_cues count];
+    if (_cueIndex >= n || [[[_cues objectAtIndex:_cueIndex] objectForKey:@"s"] doubleValue] > t) _cueIndex = 0;
+    for (NSUInteger i = _cueIndex; i < n; i++) {
+        NSDictionary *c = [_cues objectAtIndex:i];
+        if ([[c objectForKey:@"s"] doubleValue] > t) break;
+        _cueIndex = i;
+        // Automatic subtitles overlap: the latest line wins.
+        text = [[c objectForKey:@"e"] doubleValue] >= t ? [c objectForKey:@"t"] : nil;
+    }
+    _caption.hidden = !text;
+    if (text && ![text isEqualToString:_caption.text]) { _caption.text = text; [self layoutCaption]; }
+}
+
+#pragma mark Controls
+
+- (void)setHasCaptions:(BOOL)h { _hasCaptions = h; _cc.hidden = !h; [self setNeedsLayout]; }
+- (void)setFullscreen:(BOOL)f { _fullscreen = f; _full.icon = f ? FTIconShrink : FTIconExpand; [self setNeedsLayout]; }
+- (void)setLive:(BOOL)live { _live = live; _slider.hidden = _back10.hidden = _forward10.hidden = live; }
+
+- (void)showControls:(BOOL)show {
+    _hideToken++;
+    _controls.hidden = !show;
+    [_delegate player:self showsControls:show];
+    [self layoutCaption];
+}
+- (void)hideSoon {
+    NSUInteger token = ++_hideToken;
+    __weak FTPlayerView *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        FTPlayerView *me = weak;
+        if (me && token == me->_hideToken && me->_wantsPlay) [me showControls:NO];
+    });
+}
+- (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
+    if (_controls.hidden) { [self showControls:YES]; [self hideSoon]; } else if (_wantsPlay) [self showControls:NO];
+}
+- (void)tapFull { [_delegate playerDidTapFullscreen:self]; [self hideSoon]; }
+- (void)tapQuality { _hideToken++; [_delegate playerDidTapQuality:self]; }
+- (void)tapCaptions { _hideToken++; [_delegate playerDidTapCaptions:self]; }
+- (void)tapRetry { [_delegate playerDidTapRetry:self]; }
+@end

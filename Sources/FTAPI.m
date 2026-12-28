@@ -1,0 +1,228 @@
+#import "FTAPI.h"
+#import "FTAuth.h"
+#import "FTCore.h"
+#import "FTNet.h"
+
+NSString *const FTUserAgentTV = @"Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2; Fire OS 6.0) Cobalt/22.lts.3.306369-gold (unlike Gecko) v8/8.8.278.8-jit gles Starboard/13, Amazon_ATV_mediatek8695_2019/NS6294 (Amazon, AFTMM, Wireless) com.amazon.firetv.youtube/22.3.r2.v66.0";
+NSString *const FTUserAgentPlayer = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+static NSString *const kUserAgentTVOld = @"Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa (unlike Gecko) Starboard/1";
+
+typedef enum { FTClientTV, FTClientTVOld, FTClientPlayer } FTClient;
+
+@implementation FTAPI
+
+static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(), b); }
+
++ (NSString *)language {
+    NSArray *l = [NSLocale preferredLanguages];
+    return [l count] ? [[[l objectAtIndex:0] componentsSeparatedByString:@"-"] objectAtIndex:0] : @"ru";
+}
+
++ (NSDictionary *)context:(FTClient)client visitor:(NSString *)visitor {
+    NSMutableDictionary *c;
+    if (client == FTClientPlayer) {
+        c = [NSMutableDictionary dictionaryWithObjectsAndKeys:@"VISIONOS", @"clientName", @"1.02", @"clientVersion", @"Apple", @"deviceMake",
+             @"RealityDevice17,1", @"deviceModel", @"visionOS", @"osName", @"26.5.23O471", @"osVersion", nil];
+    } else {
+        c = [NSMutableDictionary dictionaryWithObjectsAndKeys:@"TVHTML5", @"clientName",
+             client == FTClientTV ? @"7.20260901.15.00" : @"5.20260901", @"clientVersion", nil];
+        if (client == FTClientTV) {
+            [c setObject:[NSDictionary dictionaryWithObjectsAndKeys:@"TV_APP_QUALITY_FULL_ANIMATION", @"appQuality",
+                          (id)kCFBooleanTrue, @"zylonLeftNav", nil] forKey:@"tvAppInfo"];
+            [c setObject:(id)kCFBooleanFalse forKey:@"webpSupport"];
+        }
+    }
+    [c setObject:[self language] forKey:@"hl"];
+    [c setObject:[[NSLocale currentLocale] objectForKey:NSLocaleCountryCode] ?: @"US" forKey:@"gl"];
+    [c setObject:[NSNumber numberWithInteger:[[NSTimeZone localTimeZone] secondsFromGMT] / 60] forKey:@"utcOffsetMinutes"];
+    if (visitor) [c setObject:visitor forKey:@"visitorData"];
+    return [NSDictionary dictionaryWithObject:c forKey:@"client"];
+}
+
+// Blocks run on a background queue.
++ (void)post:(NSString *)endpoint client:(FTClient)client body:(NSDictionary *)body mask:(NSString *)mask auth:(NSString *)auth
+     visitor:(NSString *)visitor completion:(void (^)(id json, NSInteger status, NSError *error))block {
+    NSMutableDictionary *full = [NSMutableDictionary dictionaryWithDictionary:body];
+    [full setObject:[self context:client visitor:visitor] forKey:@"context"];
+    NSString *url = [NSString stringWithFormat:@"https://www.youtube.com/youtubei/v1/%@?prettyPrint=false", endpoint];
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    [r setHTTPMethod:@"POST"];
+    [r setTimeoutInterval:30];
+    [r setHTTPBody:[NSJSONSerialization dataWithJSONObject:full options:0 error:NULL]];
+    [r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [r setValue:client == FTClientPlayer ? FTUserAgentPlayer : client == FTClientTV ? FTUserAgentTV : kUserAgentTVOld forHTTPHeaderField:@"User-Agent"];
+    // The server drops everything outside the mask. It keeps answers small enough for 256 MB of RAM.
+    if (mask) [r setValue:mask forHTTPHeaderField:@"X-Goog-FieldMask"];
+    if (auth) [r setValue:auth forHTTPHeaderField:@"Authorization"];
+    if (visitor) [r setValue:visitor forHTTPHeaderField:@"X-Goog-Visitor-Id"];
+    [r setHTTPShouldHandleCookies:NO];
+    [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
+        id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+        if (!e && (status != 200 || !j)) e = FTError([NSString stringWithFormat:@"YouTube ответил ошибкой %d.", (int)status]);
+        block(status == 200 ? j : nil, status, e);
+    }];
+}
+
+// TV client request, signed when the user is signed in. Retries once when the token was refused.
++ (void)tv:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(id json, NSError *error))block {
+    [[FTAuth shared] withHeader:^(NSString *header) {
+        [self post:endpoint client:FTClientTV body:body mask:mask auth:header visitor:nil completion:^(id j, NSInteger status, NSError *e) {
+            if (status != 401 || !header) { block(j, e); return; }
+            [[FTAuth shared] invalidateHeader];
+            [[FTAuth shared] withHeader:^(NSString *fresh) {
+                [self post:endpoint client:FTClientTV body:body mask:mask auth:fresh visitor:nil completion:^(id j2, NSInteger s2, NSError *e2) { block(j2, e2); }];
+            }];
+        }];
+    }];
+}
+
++ (void)page:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(FTPage *, NSError *))block {
+    [self tv:endpoint body:body mask:mask completion:^(id j, NSError *e) {
+        FTPage *p = j ? [FTPage pageWithJSON:j] : nil;
+        FTMain(^{ block(p, e); });
+    }];
+}
+
++ (void)browse:(NSString *)browseId completion:(void (^)(FTPage *, NSError *))block {
+    NSString *mask = nil;
+    if ([browseId hasPrefix:@"UC"]) {
+        // Channel pages weigh over a megabyte without a mask.
+        NSString *root = @"contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.";
+        NSString *shelf = [root stringByAppendingString:@"content.sectionListRenderer.contents.shelfRenderer."];
+        mask = [NSString stringWithFormat:@"%@header.channelHeaderRenderer(title,subtitle,avatar),%@headerRenderer,"
+                @"%@content.horizontalListRenderer.items.tileRenderer(contentId,contentType,metadata,header,onSelectCommand.reelWatchEndpoint.videoId),"
+                @"%@content.sectionListRenderer.continuations", root, shelf, shelf, root];
+    }
+    [self page:@"browse" body:[NSDictionary dictionaryWithObject:browseId forKey:@"browseId"] mask:mask completion:block];
+}
+
++ (void)search:(NSString *)query completion:(void (^)(FTPage *, NSError *))block {
+    // The filter "videos only": otherwise the TV search is mostly Shorts.
+    [self page:@"search" body:[NSDictionary dictionaryWithObjectsAndKeys:query, @"query", @"EgIQAQ==", @"params", nil] mask:nil completion:block];
+}
+
++ (void)more:(NSString *)continuation search:(BOOL)search completion:(void (^)(FTPage *, NSError *))block {
+    [self page:search ? @"search" : @"browse" body:[NSDictionary dictionaryWithObject:continuation forKey:@"continuation"] mask:nil completion:block];
+}
+
++ (void)suggest:(NSString *)query completion:(void (^)(NSArray *))block {
+    NSString *u = [NSString stringWithFormat:@"https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8&hl=%@&q=%@", [self language], FTEscape(query)];
+    [FTNet send:[NSURLRequest requestWithURL:[NSURL URLWithString:u]] completion:^(NSData *d, NSInteger status, NSError *e) {
+        id words = d ? FTGet([NSJSONSerialization JSONObjectWithData:d options:0 error:NULL], @"1") : nil;
+        FTMain(^{ block([words isKindOfClass:[NSArray class]] ? words : [NSArray array]); });
+    }];
+}
+
++ (void)watchInfo:(NSString *)videoId completion:(void (^)(FTWatchInfo *, NSError *))block {
+    [self tv:@"next" body:[NSDictionary dictionaryWithObject:videoId forKey:@"videoId"] mask:nil completion:^(id j, NSError *e) {
+        FTWatchInfo *w = j ? [FTWatchInfo infoWithJSON:j] : nil;
+        FTMain(^{ block(w, e); });
+    }];
+}
+
+#pragma mark Player
+
+// An anonymous session id. YouTube refuses to play without one.
++ (void)visitor:(void (^)(NSString *))block {
+    static NSString *cached;
+    @synchronized(self) { if (cached) { NSString *v = cached; dispatch_async(dispatch_get_global_queue(0, 0), ^{ block(v); }); return; } }
+    [self post:@"visitor_id" client:FTClientPlayer body:[NSDictionary dictionary] mask:nil auth:nil visitor:nil completion:^(id j, NSInteger s, NSError *e) {
+        NSString *v = FTGetString(j, @"responseContext.visitorData");
+        @synchronized(self) { if (v) cached = v; }
+        block(v);
+    }];
+}
+
++ (NSDictionary *)playerBody:(NSString *)videoId {
+    return [NSDictionary dictionaryWithObjectsAndKeys:videoId, @"videoId", (id)kCFBooleanTrue, @"contentCheckOk", (id)kCFBooleanTrue, @"racyCheckOk", nil];
+}
+
++ (void)stream:(NSString *)videoId completion:(void (^)(FTStream *, NSError *))block {
+    [self visitor:^(NSString *visitor) {
+        [self post:@"player" client:FTClientPlayer body:[self playerBody:videoId] mask:@"playabilityStatus(status,reason),streamingData.hlsManifestUrl,videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
+              auth:nil visitor:visitor completion:^(id j, NSInteger status, NSError *e) {
+            FTStream *s = [[FTStream alloc] init];
+            s.hls = FTGetString(j, @"streamingData.hlsManifestUrl");
+            s.title = FTGetString(j, @"videoDetails.title");
+            s.author = FTGetString(j, @"videoDetails.author");
+            s.channelId = FTGetString(j, @"videoDetails.channelId");
+            s.length = [FTGetString(j, @"videoDetails.lengthSeconds") doubleValue];
+            s.live = [FTGet(j, @"videoDetails.isLive") boolValue];
+            NSMutableArray *caps = [NSMutableArray array];
+            id tracks = FTGet(j, @"captions.playerCaptionsTracklistRenderer.captionTracks");
+            if ([tracks isKindOfClass:[NSArray class]]) for (id t in tracks) {
+                NSString *url = FTGetString(t, @"baseUrl"), *name = FTText(FTGet(t, @"name")) ?: FTGetString(t, @"languageCode");
+                if (url && name) [caps addObject:[NSDictionary dictionaryWithObjectsAndKeys:url, @"url", name, @"name", nil]];
+            }
+            s.captions = caps;
+            if (j && !s.hls) e = FTError(FTGetString(j, @"playabilityStatus.reason") ?: @"Для этого видео нет потока, который играет на iOS 5.");
+            FTMain(^{ block(s.hls ? s : nil, e); });
+        }];
+    }];
+}
+
++ (void)captions:(NSString *)url completion:(void (^)(NSArray *))block {
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[url stringByAppendingString:@"&fmt=json3"]]];
+    [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
+    [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
+        id events = d ? FTGet([NSJSONSerialization JSONObjectWithData:d options:0 error:NULL], @"events") : nil;
+        NSMutableArray *cues = [NSMutableArray array];
+        if ([events isKindOfClass:[NSArray class]]) for (id ev in events) {
+            NSMutableString *text = [NSMutableString string];
+            id segs = FTGet(ev, @"segs");
+            if ([segs isKindOfClass:[NSArray class]]) for (id seg in segs) [text appendString:FTGetString(seg, @"utf8") ?: @""];
+            NSString *t = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (![t length]) continue;
+            double start = [FTGetString(ev, @"tStartMs") doubleValue] / 1000, len = [FTGetString(ev, @"dDurationMs") doubleValue] / 1000;
+            [cues addObject:[NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithDouble:start], @"s",
+                             [NSNumber numberWithDouble:start + len], @"e", t, @"t", nil]];
+        }
+        FTMain(^{ block(cues); });
+    }];
+}
+
+#pragma mark Account
+
++ (void)accountName:(void (^)(NSString *))block {
+    NSDictionary *mask = [NSDictionary dictionaryWithObjectsAndKeys:(id)kCFBooleanTrue, @"returnOwner", (id)kCFBooleanTrue, @"returnBrandAccounts", nil];
+    [self tv:@"account/accounts_list" body:[NSDictionary dictionaryWithObject:mask forKey:@"accountReadMask"] mask:nil completion:^(id j, NSError *e) {
+        NSString *name = FTText(FTFind(j, @"accountName"));
+        FTMain(^{ block(name); });
+    }];
+}
+
++ (void)rate:(NSString *)action video:(NSString *)videoId {
+    [self tv:[@"like/" stringByAppendingString:action]
+        body:[NSDictionary dictionaryWithObject:[NSDictionary dictionaryWithObject:videoId forKey:@"videoId"] forKey:@"target"]
+        mask:nil completion:^(id j, NSError *e) { if (e) NSLog(@"FiveTube: rate failed: %@", e); }];
+}
+
++ (void)setSubscribed:(BOOL)on channel:(NSString *)channelId {
+    [self tv:on ? @"subscription/subscribe" : @"subscription/unsubscribe"
+        body:[NSDictionary dictionaryWithObject:[NSArray arrayWithObject:channelId] forKey:@"channelIds"]
+        mask:nil completion:^(id j, NSError *e) { if (e) NSLog(@"FiveTube: subscribe failed: %@", e); }];
+}
+
++ (void)trackingFor:(NSString *)videoId completion:(void (^)(NSString *, NSString *))block {
+    [[FTAuth shared] withHeader:^(NSString *header) {
+        if (!header) return;
+        [self post:@"player" client:FTClientTVOld body:[self playerBody:videoId] mask:@"playbackTracking" auth:header visitor:nil completion:^(id j, NSInteger s, NSError *e) {
+            NSString *p = FTGetString(j, @"playbackTracking.videostatsPlaybackUrl.baseUrl");
+            NSString *w = FTGetString(j, @"playbackTracking.videostatsWatchtimeUrl.baseUrl");
+            if (p && w) FTMain(^{ block(p, w); });
+        }];
+    }];
+}
+
++ (void)ping:(NSString *)url {
+    [[FTAuth shared] withHeader:^(NSString *header) {
+        NSURL *u = [NSURL URLWithString:url];
+        // The account token goes to YouTube only.
+        if (!header || ![[u host] hasSuffix:@".youtube.com"] || ![[u scheme] isEqualToString:@"https"]) return;
+        NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:u];
+        [r setValue:header forHTTPHeaderField:@"Authorization"];
+        [r setValue:kUserAgentTVOld forHTTPHeaderField:@"User-Agent"];
+        [FTNet send:r completion:^(NSData *d, NSInteger s, NSError *e) { if (s >= 400 || e) NSLog(@"FiveTube: history ping %d %@", (int)s, e); }];
+    }];
+}
+@end

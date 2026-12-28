@@ -1,0 +1,434 @@
+#import "FTWatchVC.h"
+#import "FTAPI.h"
+#import "FTAuth.h"
+#import "FTCore.h"
+#import "FTFeedVC.h"
+#import "FTPlayerView.h"
+#import "FTProxy.h"
+#import "FTSkin.h"
+#import "FTStore.h"
+#import "FTUI.h"
+#import <AVFoundation/AVFoundation.h>
+#import <MediaPlayer/MediaPlayer.h>
+#import <QuartzCore/QuartzCore.h>
+
+@interface FTWatchVC () <FTPlayerViewDelegate, UITableViewDataSource, UITableViewDelegate> {
+    FTItem *_item;
+    FTStream *_stream;
+    FTWatchInfo *_info;
+    NSString *_infoError;
+    NSArray *_heights;
+    int _height;                    // chosen quality, 0 = automatic
+    NSInteger _caption;             // index in _stream.captions, -1 = off
+    NSUInteger _request;
+    BOOL _active, _full, _backgrounded;
+    double _lastSaved;
+    NSString *_watchtime, *_cpn;    // account history
+    double _reported;
+
+    FTPlayerView *_player;
+    UIImageView *_bezel, *_sheet;
+    UIScrollView *_details;
+    UILabel *_title, *_meta, *_channel, *_text;
+    FTButton *_channelButton, *_subscribe, *_like, *_dislike, *_save;
+    UITableView *_related;
+}
+@end
+
+@implementation FTWatchVC
+
+- (id)initWithItem:(FTItem *)item {
+    if ((self = [super init])) {
+        _item = item;
+        _caption = -1;
+        self.title = item.title;
+        NSNotificationCenter *n = [NSNotificationCenter defaultCenter];
+        [n addObserver:self selector:@selector(enteredBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+        [n addObserver:self selector:@selector(willEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
+        [n addObserver:self selector:@selector(willTerminate) name:UIApplicationWillTerminateNotification object:nil];
+    }
+    return self;
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _related.delegate = nil;
+    _related.dataSource = nil;
+}
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o { return YES; }
+#pragma mark View
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [FTSkin fabric];
+    if (!_player) { _player = [[FTPlayerView alloc] initWithFrame:CGRectZero]; _player.delegate = self; }
+    _details = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    _bezel = [[UIImageView alloc] initWithImage:[FTSkin bezel]];
+    _sheet = [[UIImageView alloc] initWithImage:[FTSkin paper]];
+    [self.view addSubview:_bezel];
+    [self.view addSubview:_sheet];
+    _title = FTLabel(20, YES, [FTTheme text]);
+    _title.numberOfLines = 3;
+    _meta = FTLabel(14, NO, [FTTheme secondary]);
+    _channel = FTLabel(14, NO, [FTTheme secondary]);
+    _text = FTLabel(14, NO, [FTTheme text]);
+    _text.numberOfLines = 0;
+    _channelButton = [FTButton icon:FTIconPerson label:@"" target:self action:@selector(tapChannel)];
+    _subscribe = [FTButton icon:FTIconHeart label:@"" target:self action:@selector(tapSubscribe)];
+    _like = [FTButton icon:FTIconLike label:nil target:self action:@selector(tapLike)];
+    _like.accessibilityLabel = @"Нравится";
+    _dislike = [FTButton icon:FTIconDislike label:nil target:self action:@selector(tapDislike)];
+    _dislike.accessibilityLabel = @"Не нравится";
+    _save = [FTButton icon:FTIconBookmark label:@"" target:self action:@selector(tapSave)];
+    for (FTButton *b in [self buttons]) { b.filled = YES; [_details addSubview:b]; }
+    for (UIView *v in [NSArray arrayWithObjects:_title, _meta, _channel, _text, nil]) [_details addSubview:v];
+    _related.delegate = nil;
+    _related.dataSource = nil;
+    _related = FTTable(self, CGRectZero);
+    _related.rowHeight = 96;
+    // The first card keeps clear of the bar and starts level with the frame of the video.
+    _related.contentInset = UIEdgeInsetsMake(9, 0, 9, 0);
+    _related.contentOffset = CGPointMake(0, -9);
+    for (UIView *v in [NSArray arrayWithObjects:_details, _related, _player, nil]) [self.view addSubview:v];
+    [self showInfo];
+}
+
+- (NSArray *)buttons { return [NSArray arrayWithObjects:_channelButton, _subscribe, _like, _dislike, _save, nil]; }
+
+- (void)viewDidUnload {
+    // iOS 5 calls this for covered pages when memory is short.
+    [super viewDidUnload];
+    _related.delegate = nil;
+    _related.dataSource = nil;
+    _related = nil;
+}
+
+// A page covered by another one, or by another tab, stops; coming back resumes at the same second.
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
+    [self becomeFirstResponder];
+    if (_active) return;
+    _active = YES;
+    if (_info) [self loadStreamAt:[[FTStore shared] positionFor:_item.itemId]]; else [self start];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (!_active) return;
+    _active = NO;
+    [self save];
+    [self report];
+    _request++;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [_player stop];
+    if (_full) [self setFull:NO];
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    [[UIApplication sharedApplication] endReceivingRemoteControlEvents];
+    [[MPNowPlayingInfoCenter defaultCenter] setNowPlayingInfo:nil];
+}
+- (BOOL)canBecomeFirstResponder { return YES; }
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGRect b = self.view.bounds;
+    if (_full) [self coverScreen];
+    BOOL wide = b.size.width > b.size.height;
+    // Around the picture: 6 points of shadow and 10 of the frame itself.
+    CGFloat w = wide ? floorf(b.size.width * 0.64f) : b.size.width;
+    CGFloat pw = w - 2 * 20, ph = floorf(pw * 9 / 16);
+    _bezel.frame = CGRectMake(4, 8, w - 8, ph + 36);
+    if (!_full) _player.frame = CGRectMake(20, 24, pw, ph);
+    CGFloat y = CGRectGetMaxY(_bezel.frame);
+    CGFloat dh = wide ? b.size.height - y - 4 : 220;
+    _sheet.frame = CGRectMake(4, y - 2, w - 8, dh);
+    _details.frame = CGRectMake(12, y + 4, w - 24, dh - 18);
+    _related.frame = wide ? CGRectMake(w, 0, b.size.width - w, b.size.height) : CGRectMake(0, y + dh, w, b.size.height - y - dh);
+    [self layoutDetails];
+}
+
+- (void)layoutDetails {
+    CGFloat w = _details.bounds.size.width - 32, y = 14;
+    if (w < 50) return;
+    CGFloat h = ceilf([_title.text sizeWithFont:_title.font constrainedToSize:CGSizeMake(w, 75) lineBreakMode:FTBreakWords].height);
+    _title.frame = CGRectMake(16, y, w, h); y += h + 4;
+    _meta.frame = CGRectMake(16, y, w, 20); y += 30;
+    CGFloat x = 16;
+    for (FTButton *b in [self buttons]) {
+        if (b.hidden) continue;
+        CGFloat bw = MIN([b fittingWidth], 260);
+        if (x + bw > w + 16 && x > 16) { x = 16; y += 48; }
+        b.frame = CGRectMake(x, y, bw, 44);
+        x += bw + 8;
+    }
+    y += 54;
+    _text.frame = CGRectZero;
+    if ([_text.text length]) {
+        // Layers on the A4 cannot be taller than 2048 pixels.
+        h = ceilf([_text.text sizeWithFont:_text.font constrainedToSize:CGSizeMake(w, 1900) lineBreakMode:FTBreakWords].height);
+        _text.frame = CGRectMake(16, y, w, h); y += h;
+    }
+    _details.contentSize = CGSizeMake(_details.bounds.size.width, y + 20);
+}
+
+- (void)showInfo {
+    NSString *channelId = [self channelId];
+    BOOL signedIn = [FTAuth shared].signedIn;
+    _title.text = self.title = _info.title ?: _stream.title ?: _item.title;
+    NSMutableArray *meta = [NSMutableArray array];
+    if (_info.views) [meta addObject:_info.views];
+    if (_info.date) [meta addObject:_info.date];
+    if (_info.subscribers) [meta addObject:_info.subscribers];
+    _meta.text = [meta count] ? [meta componentsJoinedByString:@" · "] : _item.meta;
+    _channelButton.label = _info.channel ?: _stream.author ?: _item.byline ?: @"Канал";
+    _channelButton.hidden = !channelId;
+    BOOL sub = [[FTStore shared] isSubscribed:channelId] || (signedIn && _info.subscribed);
+    _subscribe.hidden = !channelId;
+    _subscribe.on = sub;
+    _subscribe.label = sub ? @"Вы подписаны" : @"Подписаться";
+    _like.hidden = _dislike.hidden = !signedIn;
+    _like.on = [_info.likeStatus isEqualToString:@"LIKE"];
+    _dislike.on = [_info.likeStatus isEqualToString:@"DISLIKE"];
+    BOOL saved = [[FTStore shared] isSaved:_item.itemId];
+    _save.on = saved;
+    _save.label = saved ? @"Сохранено" : @"Сохранить";
+    NSString *d = _info.details ?: _infoError;
+    _text.text = [d length] > 1500 ? [[d substringToIndex:1500] stringByAppendingString:@"…"] : d;
+    [self layoutDetails];
+    [_related reloadData];
+}
+
+- (NSString *)channelId { return _info.channelId ?: _stream.channelId ?: _item.channelId; }
+
+#pragma mark Loading
+
+- (void)start {
+    NSUInteger request = ++_request;
+    NSString *videoId = _item.itemId;
+    _stream = nil;
+    _info = nil;
+    _infoError = nil;
+    _heights = nil;
+    _watchtime = nil;
+    _caption = -1;
+    _reported = 0;
+    _height = 0;
+    [_player waiting];
+    _player.hasCaptions = NO;
+    _player.live = NO;
+    [_details setContentOffset:CGPointZero];
+    [self showInfo];
+    [self loadStreamAt:[[FTStore shared] positionFor:videoId]];
+    [FTAPI watchInfo:videoId completion:^(FTWatchInfo *info, NSError *e) {
+        if (request != self->_request) return;
+        self->_info = info;
+        self->_infoError = info ? nil : [e localizedDescription];
+        [self showInfo];
+    }];
+    if ([FTAuth shared].signedIn) [FTAPI trackingFor:videoId completion:^(NSString *playback, NSString *watchtime) {
+        if (request != self->_request) return;
+        self->_cpn = FTRandomHex(8);
+        self->_watchtime = watchtime;
+        [FTAPI ping:[playback stringByAppendingFormat:@"&ver=2&cpn=%@&cmt=0&len=%.1f", self->_cpn, self->_player.length]];
+    }];
+}
+
+- (void)loadStreamAt:(double)position {
+    NSUInteger request = _request;
+    [_player waiting];
+    [FTAPI stream:_item.itemId completion:^(FTStream *stream, NSError *e) {
+        if (request != self->_request) return;
+        if (!stream) { [self->_player fail:[e localizedDescription]]; return; }
+        self->_stream = stream;
+        self->_player.knownLength = stream.length;
+        self->_player.live = stream.live;
+        self->_player.hasCaptions = [stream.captions count] > 0;
+        [self showInfo];
+        [[FTProxy shared] open:stream.hls completion:^(NSArray *heights, NSError *e2) {
+            if (request != self->_request) return;
+            if (!heights) { [self->_player fail:[e2 localizedDescription]]; return; }
+            self->_heights = heights;
+            // The setting is an upper limit: take the best quality that fits under it.
+            int limit = (int)[[NSUserDefaults standardUserDefaults] integerForKey:@"quality"];
+            if (limit && !self->_height) {
+                self->_height = [[heights objectAtIndex:0] intValue];
+                for (NSNumber *h in heights) if ([h intValue] <= limit) self->_height = [h intValue];
+            }
+            [self startAudio];
+            [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:stream.live ? 0 : position];
+            [UIApplication sharedApplication].idleTimerDisabled = YES;
+            [self nowPlaying];
+        }];
+    }];
+    // Progress goes to the local history every 15 seconds, so a crash loses little.
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(heartbeat) object:nil];
+    [self performSelector:@selector(heartbeat) withObject:nil afterDelay:15];
+}
+
+- (void)heartbeat {
+    [self save];
+    [UIApplication sharedApplication].idleTimerDisabled = _player.playing;
+    [self performSelector:@selector(heartbeat) withObject:nil afterDelay:15];
+}
+
+- (void)save {
+    double p = _player.position, len = _player.length;
+    if (!_stream || p < 1 || fabs(p - _lastSaved) < 1) return;
+    _lastSaved = p;
+    FTItem *i = _item;
+    if (!i.title) i.title = _stream.title;
+    if (!i.byline) i.byline = _stream.author;
+    if (!i.channelId) i.channelId = _stream.channelId;
+    if (!i.badge && len > 0) i.badge = FTTimeString(len);
+    [[FTStore shared] watched:i position:_stream.live ? 0 : p length:_stream.live ? 0 : len];
+}
+
+// Tells the account how far the video was watched, as SmartTube does.
+- (void)report {
+    double p = _player.position;
+    if (!_watchtime || _stream.live || p < 1) return;
+    [FTAPI ping:[_watchtime stringByAppendingFormat:@"&ver=2&final=1&cpn=%@&len=%.1f&st=%.1f&et=%.1f&cmt=%.1f", _cpn, _player.length, _reported, p, p]];
+    _reported = p;
+}
+
+- (void)startAudio {
+    AVAudioSession *s = [AVAudioSession sharedInstance];
+    [s setCategory:AVAudioSessionCategoryPlayback error:NULL];
+    [s setActive:YES error:NULL];
+}
+
+- (void)nowPlaying {
+    NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    NSString *t = _stream.title ?: _item.title;
+    if (t) [d setObject:t forKey:MPMediaItemPropertyTitle];
+    if (_stream.author) [d setObject:_stream.author forKey:MPMediaItemPropertyArtist];
+    if (_stream.length > 0) [d setObject:[NSNumber numberWithDouble:_stream.length] forKey:MPMediaItemPropertyPlaybackDuration];
+    [[MPNowPlayingInfoCenter defaultCenter] setNowPlayingInfo:d];
+}
+
+- (void)remoteControlReceivedWithEvent:(UIEvent *)e {
+    if (e.type != UIEventTypeRemoteControl) return;
+    if (e.subtype == UIEventSubtypeRemoteControlTogglePlayPause) [_player toggle];
+    else if (e.subtype == UIEventSubtypeRemoteControlPlay) [_player play];
+    else if (e.subtype == UIEventSubtypeRemoteControlPause) [_player pause];
+}
+
+- (void)enteredBackground {
+    _backgrounded = YES;
+    [self save];
+    [self report];
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"background"]) [_player detachPicture:YES]; else [_player pause];
+}
+- (void)willEnterForeground {
+    [[FTProxy shared] ensureRunning];
+    if (_backgrounded) [_player detachPicture:NO];
+    _backgrounded = NO;
+}
+- (void)willTerminate { [self save]; }
+
+#pragma mark Navigation
+
+- (FTItem *)channelItem {
+    FTItem *c = [[FTItem alloc] init];
+    c.kind = FTItemChannel;
+    c.itemId = [self channelId];
+    c.title = _info.channel ?: _stream.author ?: _item.byline;
+    c.thumb = _info.avatar;
+    return c;
+}
+
+- (void)tapChannel {
+    FTItem *c = [self channelItem];
+    [self.navigationController pushViewController:[FTFeedVC feed:c.itemId heading:c.title] animated:YES];
+}
+
+- (void)tapSubscribe {
+    BOOL on = !_subscribe.on;
+    FTItem *c = [self channelItem];
+    if ([[FTStore shared] isSubscribed:c.itemId] != on) [[FTStore shared] toggleChannel:c];
+    if ([FTAuth shared].signedIn) [FTAPI setSubscribed:on channel:c.itemId];
+    _info.subscribed = on;
+    [self showInfo];
+}
+- (void)setRating:(NSString *)status action:(NSString *)action {
+    BOOL off = [_info.likeStatus isEqualToString:status];
+    [FTAPI rate:off ? [@"remove" stringByAppendingString:action] : action video:_item.itemId];
+    _info.likeStatus = off ? @"INDIFFERENT" : status;
+    [self showInfo];
+}
+- (void)tapLike { [self setRating:@"LIKE" action:@"like"]; }
+- (void)tapDislike { [self setRating:@"DISLIKE" action:@"dislike"]; }
+- (void)tapSave {
+    if (!_item.title) _item.title = _stream.title;
+    [[FTStore shared] toggleSaved:_item];
+    [self showInfo];
+}
+
+#pragma mark Player
+
+// In full screen the picture lies over the bars of the tab controller. It turns with the device there.
+- (void)coverScreen {
+    UIView *root = self.tabBarController.view;
+    if (_player.superview != root) [root addSubview:_player];
+    _player.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _player.frame = [root convertRect:root.window.bounds fromView:nil];
+}
+- (void)setFull:(BOOL)full {
+    _full = full;
+    _player.fullscreen = full;
+    if (full) { [self coverScreen]; return; }
+    [[UIApplication sharedApplication] setStatusBarHidden:NO withAnimation:UIStatusBarAnimationNone];
+    // The bars take their place below the status bar again.
+    [self.navigationController setNavigationBarHidden:YES animated:NO];
+    [self.navigationController setNavigationBarHidden:NO animated:NO];
+    _player.autoresizingMask = UIViewAutoresizingNone;
+    [self.view addSubview:_player];
+    [self.view setNeedsLayout];
+}
+- (void)playerDidTapFullscreen:(FTPlayerView *)p { [self setFull:!_full]; }
+// One tap brings back the controls together with the status bar.
+- (void)player:(FTPlayerView *)p showsControls:(BOOL)shown {
+    if (_full) [[UIApplication sharedApplication] setStatusBarHidden:!shown withAnimation:UIStatusBarAnimationFade];
+}
+- (void)playerDidTapRetry:(FTPlayerView *)p { [self loadStreamAt:MAX(_player.position, [[FTStore shared] positionFor:_item.itemId])]; }
+- (void)playerDidFinish:(FTPlayerView *)p { [self save]; [self report]; }
+
+- (void)playerDidTapQuality:(FTPlayerView *)p {
+    if (![_heights count]) return;
+    NSMutableArray *options = [NSMutableArray arrayWithObject:@"Автоматически"], *values = [NSMutableArray arrayWithObject:[NSNumber numberWithInt:0]];
+    for (NSNumber *h in [_heights reverseObjectEnumerator]) { [options addObject:[NSString stringWithFormat:@"%@p", h]]; [values addObject:h]; }
+    NSUInteger now = [values indexOfObject:[NSNumber numberWithInt:_height]];
+    __weak FTPlayerView *player = p;
+    [FTMenu showFrom:p.qualityButton title:@"Качество" options:options selected:now == NSNotFound ? 0 : (NSInteger)now choose:^(NSInteger i) {
+        self->_height = [[values objectAtIndex:(NSUInteger)i] intValue];
+        double at = self->_stream.live ? 0 : self->_player.position;
+        [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:at];
+    } closed:^{ [player hideSoon]; }];
+}
+
+- (void)playerDidTapCaptions:(FTPlayerView *)p {
+    NSMutableArray *options = [NSMutableArray arrayWithObject:@"Выключены"];
+    for (NSDictionary *c in _stream.captions) [options addObject:[c objectForKey:@"name"]];
+    __weak FTPlayerView *player = p;
+    [FTMenu showFrom:p.captionsButton title:@"Субтитры" options:options selected:_caption + 1 choose:^(NSInteger i) {
+        self->_caption = i - 1;
+        self->_player.cues = nil;
+        if (i == 0) return;
+        NSUInteger request = self->_request;
+        [FTAPI captions:[[self->_stream.captions objectAtIndex:(NSUInteger)i - 1] objectForKey:@"url"] completion:^(NSArray *cues) {
+            if (request == self->_request && self->_caption == i - 1) self->_player.cues = cues;
+        }];
+    } closed:^{ [player hideSoon]; }];
+}
+
+#pragma mark Related videos
+
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)[_info.related count]; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
+    FTCardCell *c = [t dequeueReusableCellWithIdentifier:@"r"] ?: [[FTCardCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"r"];
+    [c setItems:[NSArray arrayWithObject:[_info.related objectAtIndex:(NSUInteger)ip.row]] columns:1 horizontal:YES target:self action:@selector(cardTapped:)];
+    return c;
+}
+- (void)cardTapped:(FTCard *)card {
+    if (card.item.kind == FTItemVideo) [self.navigationController pushViewController:[[FTWatchVC alloc] initWithItem:card.item] animated:YES];
+    else [self.navigationController pushViewController:[FTFeedVC feed:card.item.itemId heading:card.item.title] animated:YES];
+}
+@end

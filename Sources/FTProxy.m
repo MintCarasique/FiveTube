@@ -1,0 +1,406 @@
+#import "FTProxy.h"
+#import "FTAPI.h"
+#import "FTCore.h"
+#import "FTNet.h"
+#import <arpa/inet.h>
+#import <sys/socket.h>
+#import <sys/time.h>
+#import <unistd.h>
+
+@interface FTVariant : NSObject {
+@public
+    int height, bandwidth;
+    double fps;
+    NSString *codecs, *resolution, *url, *audio;
+}
+@end
+@implementation FTVariant
+@end
+
+// One media playlist: remote address and the segments seen in it.
+@interface FTPlaylist : NSObject {
+@public
+    NSString *url, *prefix, *ext;
+    NSMutableDictionary *segments;   // sequence number -> address without the common prefix
+}
+@end
+@implementation FTPlaylist
+@end
+
+// Streams one remote file into a socket. Lives on the thread of that socket.
+@interface FTPipe : NSObject {
+@public
+    int fd;
+    BOOL done, started, failed;
+    NSString *type;
+}
+@end
+
+static BOOL FTWrite(int fd, const void *bytes, size_t len) {
+    const char *p = bytes;
+    while (len) {
+        ssize_t n = send(fd, p, len, 0);
+        if (n <= 0) return NO;
+        p += n;
+        len -= (size_t)n;
+    }
+    return YES;
+}
+
+static BOOL FTWriteString(int fd, NSString *s) {
+    NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
+    return FTWrite(fd, [d bytes], [d length]);
+}
+
+@implementation FTPipe
+- (void)connection:(NSURLConnection *)c willSendRequestForAuthenticationChallenge:(NSURLAuthenticationChallenge *)ch { [FTNet answerChallenge:ch]; }
+- (NSCachedURLResponse *)connection:(NSURLConnection *)c willCacheResponse:(NSCachedURLResponse *)r { return nil; }
+- (void)connection:(NSURLConnection *)c didReceiveResponse:(NSURLResponse *)response {
+    NSHTTPURLResponse *r = (NSHTTPURLResponse *)response;
+    NSInteger status = [r statusCode];
+    if (status >= 400) { failed = YES; done = YES; [c cancel]; NSLog(@"FiveTube: segment %d", (int)status); return; }
+    NSMutableString *h = [NSMutableString stringWithFormat:@"HTTP/1.1 %d %@\r\nContent-Type: %@\r\nConnection: close\r\nAccept-Ranges: bytes\r\n",
+                          (int)status, status == 206 ? @"Partial Content" : @"OK", type];
+    if ([r expectedContentLength] >= 0) [h appendFormat:@"Content-Length: %lld\r\n", [r expectedContentLength]];
+    NSString *range = [[r allHeaderFields] objectForKey:@"Content-Range"];
+    if (range) [h appendFormat:@"Content-Range: %@\r\n", range];
+    [h appendString:@"\r\n"];
+    started = YES;
+    if (!FTWriteString(fd, h)) { done = YES; [c cancel]; }
+}
+- (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)data {
+    // The player closed the connection: stop downloading.
+    if (!done && !FTWrite(fd, [data bytes], [data length])) { done = YES; [c cancel]; }
+}
+- (void)connectionDidFinishLoading:(NSURLConnection *)c { done = YES; }
+- (void)connection:(NSURLConnection *)c didFailWithError:(NSError *)e { failed = YES; done = YES; }
+@end
+
+@interface FTProxy () {
+    int _listen;
+    uint16_t _port;
+    NSString *_token;               // keeps other apps on the device out
+    NSArray *_variants;             // FTVariant, one per quality
+    NSMutableDictionary *_playlists;
+    NSMutableDictionary *_audioNames;
+}
+@end
+
+@implementation FTProxy
+
++ (FTProxy *)shared {
+    static FTProxy *p;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ p = [[FTProxy alloc] init]; });
+    return p;
+}
+
+- (id)init {
+    if ((self = [super init])) { _listen = -1; _token = FTRandomHex(12); [self ensureRunning]; }
+    return self;
+}
+
+#pragma mark Server
+
+- (void)ensureRunning {
+    @synchronized(self) {
+        if (_listen >= 0) {
+            // iOS may kill the socket of a suspended app; accepting stays set only while it is alive.
+            int v = 0; socklen_t l = sizeof v;
+            if (getsockopt(_listen, SOL_SOCKET, SO_ACCEPTCONN, &v, &l) == 0 && v) return;
+            close(_listen);
+            _listen = -1;
+        }
+        int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof a);
+        a.sin_len = sizeof a;
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = htons(_port);   // the same port after a restart, so running players keep working
+        socklen_t len = sizeof a;
+        if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 16) || getsockname(s, (struct sockaddr *)&a, &len)) {
+            NSLog(@"FiveTube: proxy failed, errno %d", errno);
+            close(s);
+            return;
+        }
+        _listen = s;
+        _port = ntohs(a.sin_port);
+        NSThread *t = [[NSThread alloc] initWithTarget:self selector:@selector(acceptLoop:) object:[NSNumber numberWithInt:s]];
+        [t setStackSize:128 * 1024];
+        [t start];
+    }
+}
+
+- (void)acceptLoop:(NSNumber *)socket {
+    int s = [socket intValue];
+    while (YES) @autoreleasepool {
+        int c = accept(s, NULL, NULL);
+        if (c < 0) { if (errno == EINTR || errno == ECONNABORTED) continue; break; }
+        int one = 1;
+        struct timeval tv = {60, 0};
+        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        NSThread *t = [[NSThread alloc] initWithTarget:self selector:@selector(serve:) object:[NSNumber numberWithInt:c]];
+        [t setStackSize:256 * 1024];
+        [t start];
+    }
+}
+
+- (void)serve:(NSNumber *)socket {
+    @autoreleasepool {
+        int fd = [socket intValue];
+        char buf[8192];
+        size_t have = 0;
+        while (have < sizeof buf - 1) {
+            ssize_t n = recv(fd, buf + have, sizeof buf - 1 - have, 0);
+            if (n <= 0) break;
+            have += (size_t)n;
+            buf[have] = 0;
+            if (strstr(buf, "\r\n\r\n")) break;
+        }
+        buf[have] = 0;
+        NSString *req = [[NSString alloc] initWithBytes:buf length:have encoding:NSISOLatin1StringEncoding];
+        NSArray *lines = [req componentsSeparatedByString:@"\r\n"];
+        NSArray *first = [[lines objectAtIndex:0] componentsSeparatedByString:@" "];
+        NSString *range = nil;
+        for (NSString *l in lines) if ([[l lowercaseString] hasPrefix:@"range:"]) range = [[l substringFromIndex:6] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if ([first count] >= 2) [self route:[first objectAtIndex:1] head:[[first objectAtIndex:0] isEqualToString:@"HEAD"] range:range fd:fd];
+        close(fd);
+    }
+}
+
+- (void)route:(NSString *)path head:(BOOL)head range:(NSString *)range fd:(int)fd {
+    // /token/master-360.m3u8, /token/p/NAME.m3u8, /token/s/NAME/SEQUENCE.ts
+    NSArray *p = [path componentsSeparatedByString:@"/"];
+    NSString *kind = [p count] > 2 ? [p objectAtIndex:2] : @"";
+    if ([p count] < 3 || ![[p objectAtIndex:1] isEqualToString:_token]) { [self fail:404 fd:fd]; return; }
+    if ([kind hasPrefix:@"master-"]) {
+        [self sendPlaylist:[self master:[[kind substringFromIndex:7] intValue]] head:head fd:fd];
+    } else if ([kind isEqualToString:@"p"] && [p count] == 4) {
+        NSString *name = [[p objectAtIndex:3] stringByDeletingPathExtension];
+        NSString *text = [self mediaPlaylist:name];
+        if (text) [self sendPlaylist:text head:head fd:fd]; else [self fail:502 fd:fd];
+    } else if ([kind isEqualToString:@"s"] && [p count] == 5) {
+        FTPlaylist *pl;
+        NSString *url = nil, *ext;
+        @synchronized(self) {
+            pl = [_playlists objectForKey:[p objectAtIndex:3]];
+            NSString *tail = !pl ? nil : [pl->segments objectForKey:[NSNumber numberWithLongLong:[[p objectAtIndex:4] longLongValue]]];
+            if (tail) url = [pl->prefix stringByAppendingString:tail];
+            ext = pl ? pl->ext : @"ts";
+        }
+        if (!url) { [self fail:404 fd:fd]; return; }
+        [self pipe:url type:[ext isEqualToString:@"aac"] ? @"audio/aac" : @"video/MP2T" range:range fd:fd];
+    } else {
+        [self fail:404 fd:fd];
+    }
+}
+
+- (void)fail:(int)code fd:(int)fd {
+    FTWriteString(fd, [NSString stringWithFormat:@"HTTP/1.1 %d Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", code]);
+}
+
+- (void)sendPlaylist:(NSString *)text head:(BOOL)head fd:(int)fd {
+    NSData *d = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (FTWriteString(fd, [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: %lu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", (unsigned long)[d length]]) && !head)
+        FTWrite(fd, [d bytes], [d length]);
+}
+
+- (void)pipe:(NSString *)url type:(NSString *)type range:(NSString *)range fd:(int)fd {
+    for (int attempt = 0; attempt < 3; attempt++) @autoreleasepool {
+        NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
+        [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
+        [r setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+        if (range) [r setValue:range forHTTPHeaderField:@"Range"];
+        FTPipe *pipe = [[FTPipe alloc] init];
+        pipe->fd = fd;
+        pipe->type = type;
+        NSURLConnection *c = [[NSURLConnection alloc] initWithRequest:r delegate:pipe startImmediately:NO];
+        [c scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
+        [c start];
+        while (!pipe->done) @autoreleasepool {
+            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:5]];
+        }
+        if (!pipe->failed || pipe->started) return;   // finished, or too late to start over
+        [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+    }
+    [self fail:502 fd:fd];
+}
+
+#pragma mark Playlists
+
+// NAME=value,NAME="quoted, value"
+static NSDictionary *FTAttributes(NSString *line) {
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    NSScanner *s = [NSScanner scannerWithString:line];
+    [s setCharactersToBeSkipped:nil];
+    [s scanUpToString:@":" intoString:NULL];
+    [s scanString:@":" intoString:NULL];
+    while (![s isAtEnd]) {
+        NSString *k = nil, *v = @"";
+        if (![s scanUpToString:@"=" intoString:&k]) break;
+        [s scanString:@"=" intoString:NULL];
+        if ([s scanString:@"\"" intoString:NULL]) {
+            [s scanUpToString:@"\"" intoString:&v];
+            [s scanString:@"\"" intoString:NULL];
+        } else {
+            [s scanUpToString:@"," intoString:&v];
+        }
+        [s scanString:@"," intoString:NULL];
+        [out setObject:v ?: @"" forKey:k];
+    }
+    return out;
+}
+
+- (NSURL *)urlForHeight:(int)height {
+    [self ensureRunning];
+    // The changing tail keeps the system player from reusing the playlist of another video.
+    return [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/%@/master-%d-%@.m3u8", _port, _token, height, FTRandomHex(4)]];
+}
+
+- (void)open:(NSString *)master completion:(void (^)(NSArray *, NSError *))block {
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:master]];
+    [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
+    [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
+        NSString *text = d && status == 200 ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+        NSArray *heights = text ? [self parseMaster:text] : nil;
+        if (![heights count] && !e) e = FTError(@"Нет качества, которое потянет iPad.");
+        dispatch_async(dispatch_get_main_queue(), ^{ block(heights, [heights count] ? nil : e); });
+    }];
+}
+
+- (NSArray *)parseMaster:(NSString *)text {
+    NSMutableDictionary *audio = [NSMutableDictionary dictionary];   // group -> url
+    NSMutableDictionary *best = [NSMutableDictionary dictionary];    // height -> variant
+    NSArray *lines = [text componentsSeparatedByString:@"\n"];
+    for (NSUInteger i = 0; i < [lines count]; i++) {
+        NSString *l = [lines objectAtIndex:i];
+        if ([l hasPrefix:@"#EXT-X-MEDIA:"]) {
+            NSDictionary *a = FTAttributes(l);
+            NSString *group = [a objectForKey:@"GROUP-ID"], *uri = [a objectForKey:@"URI"];
+            if (![[a objectForKey:@"TYPE"] isEqualToString:@"AUDIO"] || !group || !uri) continue;
+            // Dubbed videos list many languages; the original one is marked as default.
+            if (![audio objectForKey:group] || [[a objectForKey:@"DEFAULT"] isEqualToString:@"YES"]) [audio setObject:uri forKey:group];
+        } else if ([l hasPrefix:@"#EXT-X-STREAM-INF:"] && i + 1 < [lines count]) {
+            NSDictionary *a = FTAttributes(l);
+            FTVariant *v = [[FTVariant alloc] init];
+            v->codecs = [a objectForKey:@"CODECS"];
+            v->resolution = [a objectForKey:@"RESOLUTION"];
+            v->bandwidth = [[a objectForKey:@"BANDWIDTH"] intValue];
+            v->fps = [[a objectForKey:@"FRAME-RATE"] doubleValue];
+            v->audio = [a objectForKey:@"AUDIO"];
+            v->url = [[lines objectAtIndex:i + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            NSArray *wh = [v->resolution componentsSeparatedByString:@"x"];
+            if ([wh count] != 2 || [v->codecs rangeOfString:@"avc1"].location == NSNotFound) continue;
+            int w = [[wh objectAtIndex:0] intValue], h = [[wh objectAtIndex:1] intValue];
+            // The A4 decodes H.264 up to 1280x720 at 30 fps.
+            if ((long)w * h > 1280 * 720 || MAX(w, h) > 1280 || ((long)w * h > 860 * 484 && v->fps > 31)) continue;
+            v->height = MIN(w, h);
+            FTVariant *old = [best objectForKey:[NSNumber numberWithInt:v->height]];
+            // The same picture comes with two audio qualities: keep the better one.
+            if (!old || v->bandwidth > old->bandwidth) [best setObject:v forKey:[NSNumber numberWithInt:v->height]];
+        }
+    }
+    NSArray *heights = [[best allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableArray *variants = [NSMutableArray array];
+    NSMutableDictionary *playlists = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
+    NSString *session = FTRandomHex(4);
+    for (NSNumber *h in heights) {
+        FTVariant *v = [best objectForKey:h];
+        [variants addObject:v];
+        [playlists setObject:[self playlist:v->url ext:@"ts"] forKey:[NSString stringWithFormat:@"%@v%@", session, h]];
+        NSString *a = v->audio ? [audio objectForKey:v->audio] : nil;
+        if (a && ![names objectForKey:v->audio]) {
+            NSString *name = [NSString stringWithFormat:@"%@a%lu", session, (unsigned long)[names count]];
+            [names setObject:name forKey:v->audio];
+            [playlists setObject:[self playlist:a ext:@"aac"] forKey:name];
+        }
+        v->url = [NSString stringWithFormat:@"%@v%@", session, h];
+    }
+    @synchronized(self) { _variants = variants; _playlists = playlists; _audioNames = names; }
+    return heights;
+}
+
+- (FTPlaylist *)playlist:(NSString *)url ext:(NSString *)ext {
+    FTPlaylist *p = [[FTPlaylist alloc] init];
+    p->url = url;
+    p->ext = ext;
+    p->prefix = @"";
+    p->segments = [NSMutableDictionary dictionary];
+    return p;
+}
+
+- (NSString *)master:(int)height {
+    NSMutableString *m = [NSMutableString stringWithString:@"#EXTM3U\n#EXT-X-VERSION:4\n"];
+    @synchronized(self) {
+        for (NSString *group in _audioNames)
+            [m appendFormat:@"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"%@\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"/%@/p/%@.m3u8\"\n",
+             group, _token, [_audioNames objectForKey:group]];
+        // The player starts with the first variant listed, so lead with 360p.
+        NSMutableArray *order = [NSMutableArray array];
+        for (FTVariant *v in _variants) {
+            if (height && v->height != height) continue;
+            if (v->height == 360) [order insertObject:v atIndex:0]; else [order addObject:v];
+        }
+        for (FTVariant *v in order) {
+            [m appendFormat:@"#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=%d,CODECS=\"%@\",RESOLUTION=%@", v->bandwidth, [v->codecs lowercaseString], v->resolution];
+            if (v->audio && [_audioNames objectForKey:v->audio]) [m appendFormat:@",AUDIO=\"%@\"", v->audio];
+            [m appendFormat:@"\n/%@/p/%@.m3u8\n", _token, v->url];
+        }
+    }
+    return m;
+}
+
+// Downloads a media playlist and points its segments at this server. Blocks the calling thread.
+- (NSString *)mediaPlaylist:(NSString *)name {
+    FTPlaylist *p;
+    @synchronized(self) { p = [_playlists objectForKey:name]; }
+    if (!p) return nil;
+    __block NSString *text = nil;
+    for (int attempt = 0; attempt < 3 && !text; attempt++) {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:p->url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+        [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
+        [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
+            if (d && status == 200) text = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+            dispatch_semaphore_signal(sem);
+        }];
+        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    }
+    if (!text) return nil;
+
+    NSArray *lines = [text componentsSeparatedByString:@"\n"];
+    text = nil;
+    BOOL vod = NO;
+    NSString *prefix = nil;
+    for (NSString *l in lines) {
+        if ([l hasPrefix:@"#EXT-X-ENDLIST"]) vod = YES;
+        // Long videos have thousands of addresses that differ only at the end.
+        if ([l hasPrefix:@"http"]) prefix = prefix ? [prefix commonPrefixWithString:l options:NSLiteralSearch] : l;
+    }
+    if (!vod) prefix = @"";
+    long long seq = 0;
+    NSMutableString *out = [NSMutableString string];
+    NSMutableDictionary *found = [NSMutableDictionary dictionary];
+    for (NSString *l in lines) @autoreleasepool {
+        if ([l hasPrefix:@"#EXT-X-MEDIA-SEQUENCE:"]) seq = [[l substringFromIndex:22] longLongValue];
+        if ([l hasPrefix:@"http"]) {
+            NSString *tail = [NSString stringWithString:[l substringFromIndex:[prefix length]]];
+            [found setObject:tail forKey:[NSNumber numberWithLongLong:seq]];
+            [out appendFormat:@"/%@/s/%@/%lld.%@\n", _token, name, seq, p->ext];
+            seq++;
+        } else if ([l length]) {
+            [out appendFormat:@"%@\n", l];
+        }
+    }
+    @synchronized(self) {
+        p->prefix = prefix ?: @"";
+        if (vod) [p->segments removeAllObjects];
+        else for (NSNumber *k in [p->segments allKeys]) if ([k longLongValue] < seq - 2000) [p->segments removeObjectForKey:k];
+        [p->segments addEntriesFromDictionary:found];
+    }
+    return out;
+}
+@end

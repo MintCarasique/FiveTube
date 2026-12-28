@@ -1,0 +1,23 @@
+#import "FTModels.h"
+
+extern NSString *const FTUserAgentTV;
+extern NSString *const FTUserAgentPlayer;
+
+// Calls to YouTube's own API. The client set follows SmartTube's MediaServiceCore:
+// the TV client for the catalogue and account, VISIONOS for HLS streams.
+// All completion blocks run on the main queue.
+@interface FTAPI : NSObject
++ (void)browse:(NSString *)browseId completion:(void (^)(FTPage *page, NSError *error))block;
++ (void)search:(NSString *)query completion:(void (^)(FTPage *page, NSError *error))block;
++ (void)more:(NSString *)continuation search:(BOOL)search completion:(void (^)(FTPage *page, NSError *error))block;
++ (void)suggest:(NSString *)query completion:(void (^)(NSArray *words))block;
++ (void)watchInfo:(NSString *)videoId completion:(void (^)(FTWatchInfo *info, NSError *error))block;
++ (void)stream:(NSString *)videoId completion:(void (^)(FTStream *stream, NSError *error))block;
++ (void)captions:(NSString *)url completion:(void (^)(NSArray *cues))block;   // {s, e, t}
++ (void)accountName:(void (^)(NSString *name))block;
++ (void)rate:(NSString *)action video:(NSString *)videoId;                    // like, dislike, removelike
++ (void)setSubscribed:(BOOL)on channel:(NSString *)channelId;
+// Account watch history.
++ (void)trackingFor:(NSString *)videoId completion:(void (^)(NSString *playbackURL, NSString *watchtimeURL))block;
++ (void)ping:(NSString *)url;
+@end

@@ -1,0 +1,67 @@
+#!/bin/bash
+# ./build.sh        -> build/FiveTube.ipa and build/FiveTube.deb for iOS 5 (armv7)
+# ./build.sh sim    -> build/sim/FiveTube.app for the iOS Simulator (to check the logic only)
+set -euo pipefail
+cd "$(dirname "$0")"
+VERSION=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+TOOLCHAIN=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain
+FLAGS=(-fobjc-arc -Os -g0 -Wall -Wno-deprecated-declarations -Wno-objc-missing-super-calls -fno-modules)
+
+if [ "${1:-}" = sim ]; then
+    APP=build/sim/FiveTube.app
+    rm -rf "$APP"; mkdir -p "$APP"
+    clang -target arm64-apple-ios15.0-simulator -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" "${FLAGS[@]}" Sources/*.m \
+        -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -framework AVFoundation \
+        -framework CoreMedia -framework MediaPlayer -framework Security -Xlinker -platform_version -Xlinker ios-simulator -Xlinker 15.0 -Xlinker 14.0 -o "$APP/FiveTube"
+    cp Resources/*.png Resources/certs/*.cer "$APP/"
+    sed -e 's/iPhoneOS</iPhoneSimulator</' -e 's/<string>5.0</<string>15.0</' -e 's/<string>armv7</<string>arm64</' Resources/Info.plist > "$APP/Info.plist"
+    codesign -f -s - "$APP"
+    exit
+fi
+
+APP=build/Payload/FiveTube.app
+rm -rf build/obj build/Payload build/stubs; mkdir -p build/obj build/stubs "$APP"
+SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+# -Wunguarded-availability turns every call that iOS 5 does not have into an error.
+JOBS=()
+for f in Sources/*.m; do
+    clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${FLAGS[@]}" -Wunguarded-availability -Werror -ferror-limit=0 -c "$f" -o "build/obj/$(basename "$f" .m).o" &
+    JOBS+=($!)
+done
+for j in "${JOBS[@]}"; do wait "$j"; done
+clang -target armv7-apple-ios5.0 -isysroot "$SDK" -c toolchain/start.s -o build/obj/start.o
+
+# The current SDK has no armv7 libraries. Link against empty stand-ins and let dyld find the symbols on the device.
+stub() {
+    cat > "build/stubs/$1.tbd" <<TBD
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7-ios ]
+install-name: '$2'
+current-version: 1
+compatibility-version: 1
+exports:
+  - targets: [ armv7-ios ]
+    symbols: [ $3 ]
+...
+TBD
+}
+stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, _exit'
+stub objc /usr/lib/libobjc.A.dylib '_objc_msgSend'
+LIBS=(build/stubs/System.tbd build/stubs/objc.tbd)
+for f in Foundation CoreFoundation UIKit CoreGraphics QuartzCore AVFoundation CoreMedia MediaPlayer Security; do
+    stub $f /System/Library/Frameworks/$f.framework/$f "_FTStub_$f"
+    LIBS+=("build/stubs/$f.tbd")
+done
+ld -arch armv7 -platform_version ios 5.0 6.0 -e start -undefined dynamic_lookup -dead_strip -headerpad 0x200 \
+    build/obj/*.o "${LIBS[@]}" "$TOOLCHAIN"/usr/lib/clang/*/lib/darwin/libclang_rt.ios.a -o "$APP/FiveTube"
+strip -x "$APP/FiveTube"
+
+cp Resources/*.png Resources/certs/*.cer "$APP/"
+plutil -convert binary1 -o "$APP/Info.plist" Resources/Info.plist
+printf 'APPL????' > "$APP/PkgInfo"
+python3 toolchain/sign.py "$APP/FiveTube" app.fivetube toolchain/entitlements.plist "$APP/Info.plist"
+rm -f build/FiveTube.ipa
+(cd build && zip -qryX FiveTube.ipa Payload)
+python3 toolchain/deb.py "$APP" build/FiveTube.deb "$VERSION"
+ls -la build/FiveTube.ipa build/FiveTube.deb
