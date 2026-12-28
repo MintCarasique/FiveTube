@@ -60,48 +60,6 @@ UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color) {
     return i;
 }
 
-#pragma mark Images
-
-@implementation FTImages
-
-static NSCache *FTCache(void) {
-    static NSCache *cache;
-    static dispatch_once_t once;
-    // A 256x144 picture takes 150 KB, so the cache stays under 8 MB.
-    dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; [cache setCountLimit:50]; });
-    return cache;
-}
-static NSString *FTKey(NSString *url, CGSize s) { return [NSString stringWithFormat:@"%dx%d %@", (int)s.width, (int)s.height, url]; }
-
-+ (UIImage *)cached:(NSString *)url size:(CGSize)size { return url ? [FTCache() objectForKey:FTKey(url, size)] : nil; }
-+ (void)purge { [FTCache() removeAllObjects]; }
-
-+ (void)load:(NSString *)url size:(CGSize)size completion:(void (^)(UIImage *))block {
-    NSURL *u = url ? [NSURL URLWithString:url] : nil;
-    if (!u || size.width < 1 || size.height < 1) return;
-    static dispatch_queue_t decode;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ decode = dispatch_queue_create("FTImages", NULL); });
-    CGFloat scale = [[UIScreen mainScreen] scale];
-    [FTNet send:[NSURLRequest requestWithURL:u] completion:^(NSData *d, NSInteger status, NSError *e) {
-        if (!d || status != 200) return;
-        dispatch_async(decode, ^{ @autoreleasepool {
-            UIImage *src = [UIImage imageWithData:d];
-            if (!src || src.size.width < 1 || src.size.height < 1) return;
-            UIGraphicsBeginImageContextWithOptions(size, YES, scale);
-            CGFloat k = MAX(size.width / src.size.width, size.height / src.size.height);
-            CGSize s = CGSizeMake(src.size.width * k, src.size.height * k);
-            [src drawInRect:CGRectMake((size.width - s.width) / 2, (size.height - s.height) / 2, s.width, s.height)];
-            UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
-            UIGraphicsEndImageContext();
-            if (!out) return;
-            [FTCache() setObject:out forKey:FTKey(url, size)];
-            dispatch_async(dispatch_get_main_queue(), ^{ block(out); });
-        } });
-    }];
-}
-@end
-
 #pragma mark Controls
 
 UILabel *FTLabel(CGFloat size, BOOL bold, UIColor *color) {
@@ -115,7 +73,8 @@ UILabel *FTLabel(CGFloat size, BOOL bold, UIColor *color) {
 UITableView *FTTable(id owner, CGRect frame) {
     UITableView *t = [[UITableView alloc] initWithFrame:frame style:UITableViewStylePlain];
     t.backgroundView = nil;
-    t.backgroundColor = [FTSkin fabric];
+    // The fabric belongs to the view underneath: iOS 5 repaints a patterned table in full on every frame of scrolling.
+    t.backgroundColor = [UIColor clearColor];
     t.separatorStyle = UITableViewCellSeparatorStyleNone;
     t.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     t.dataSource = owner;
@@ -164,120 +123,362 @@ UITableView *FTTable(id owner, CGRect frame) {
 }
 @end
 
-@interface FTCard () { UIImage *_image; NSString *_url; CGSize _loaded; }
+#pragma mark Card pictures
+
+// Where the parts of a card lie. The shadow takes 4 points around the paper, the paper's border 6 more.
+typedef struct { CGRect picture, text; } FTParts;
+static FTParts Parts(CGSize b, BOOL horizontal) {
+    FTParts p;
+    CGFloat w = horizontal ? floorf((b.height - 21) * 16 / 9) : b.width - 20;
+    p.picture = CGRectMake(10, 9, w, floorf(w * 9 / 16));
+    CGFloat x = horizontal ? CGRectGetMaxX(p.picture) + 4 : 5, y = horizontal ? 5 : CGRectGetMaxY(p.picture) + 1;
+    p.text = CGRectMake(x, y, b.width - 5 - x, b.height - 7 - y);
+    return p;
+}
+
+static UIImage *DrawPicture(FTItem *item, CGSize size, UIImage *src) {
+    CGRect box = CGRectMake(0, 0, size.width, size.height);
+    UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    [[UIColor colorWithRed:0.17f green:0.19f blue:0.23f alpha:1] set];
+    UIRectFill(box);
+    if (src.size.width >= 1 && src.size.height >= 1) {
+        // Channels have square pictures.
+        CGRect r = item.kind == FTItemChannel ? CGRectMake(floorf((size.width - size.height) / 2), 0, size.height, size.height) : box;
+        CGFloat k = MAX(r.size.width / src.size.width, r.size.height / src.size.height);
+        CGSize s = CGSizeMake(src.size.width * k, src.size.height * k);
+        CGContextSaveGState(c);
+        UIRectClip(r);
+        CGContextSetInterpolationQuality(c, kCGInterpolationLow);
+        [src drawInRect:CGRectMake(CGRectGetMidX(r) - s.width / 2, CGRectGetMidY(r) - s.height / 2, s.width, s.height)];
+        CGContextRestoreGState(c);
+    }
+    [[UIColor colorWithWhite:0 alpha:0.45f] set];
+    UIRectFrameUsingBlendMode(box, kCGBlendModeNormal);
+    if ([item.badge length]) {
+        UIFont *f = [UIFont boldSystemFontOfSize:12];
+        CGSize s = [item.badge sizeWithFont:f];
+        CGRect r = CGRectMake(size.width - ceilf(s.width) - 14, size.height - 25, ceilf(s.width) + 8, 19);
+        [(item.live ? [UIColor colorWithRed:1 green:0.29f blue:0.24f alpha:1] : [UIColor colorWithWhite:0 alpha:0.8f]) set];
+        [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:3] fill];
+        [[UIColor whiteColor] set];
+        [item.badge drawInRect:CGRectMake(r.origin.x + 4, r.origin.y + 2, s.width + 1, 16) withFont:f];
+    }
+    if (item.progress > 0.01f) {
+        [[UIColor colorWithWhite:0 alpha:0.6f] set];
+        UIRectFillUsingBlendMode(CGRectMake(0, size.height - 4, size.width, 4), kCGBlendModeNormal);
+        [[UIColor colorWithRed:1 green:0.29f blue:0.24f alpha:1] set];
+        UIRectFill(CGRectMake(0, size.height - 4, size.width * MIN(1, item.progress), 4));
+    }
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return out;
+}
+
+static UIImage *DrawText(FTItem *item, CGSize size) {
+    UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+    [[FTSkin print] set];
+    UIRectFill(CGRectMake(0, 0, size.width, size.height));
+    UIFont *title = [UIFont boldSystemFontOfSize:14], *small = [UIFont systemFontOfSize:12];
+    CGFloat w = size.width - 12, y = 5;
+    [[UIColor colorWithRed:0.137f green:0.153f blue:0.176f alpha:1] set];
+    CGSize ts = [item.title sizeWithFont:title constrainedToSize:CGSizeMake(w, 36) lineBreakMode:FTBreakTail];
+    [item.title drawInRect:CGRectMake(6, y, w, ts.height) withFont:title lineBreakMode:FTBreakTail];
+    [[UIColor colorWithRed:0.424f green:0.435f blue:0.459f alpha:1] set];
+    y += ts.height + 2;
+    for (NSString *line in [NSArray arrayWithObjects:item.byline ?: @"", item.meta ?: @"", nil]) {
+        if (![line length]) continue;
+        [line drawInRect:CGRectMake(6, y, w, 16) withFont:small lineBreakMode:FTBreakTail];
+        y += 16;
+    }
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return out;
+}
+
+@interface FTJob : NSObject {
+@public
+    NSString *key;
+    FTItem *item;
+    CGSize size;
+    NSMutableArray *cards;      // who waits for it; empty when it is only expected
+}
 @end
+@implementation FTJob
+@end
+
+// Hands out finished pictures and has missing ones made, a few at a time. Jobs whose cards have scrolled
+// away are dropped before they cost anything. Used on the main thread only.
+@interface FTMaker : NSObject {
+@public
+    NSCache *_cache;
+    NSMutableDictionary *_jobs;             // all, by key
+    NSMutableArray *_wanted, *_expected;    // waiting, oldest first
+    NSUInteger _active, _limit;
+    BOOL _texts;
+}
+@end
+
+@interface FTCard () {
+@public
+    UIImageView *_picture, *_text;
+    UIView *_shade;
+    NSString *_pictureKey, *_textKey;
+    CGSize _made;                           // the size the keys were made for
+}
+@end
+
+@implementation FTMaker
+
++ (FTMaker *)pictures { static FTMaker *m; if (!m) { m = [[FTMaker alloc] initWithLimit:4 keep:60]; } return m; }
++ (FTMaker *)texts { static FTMaker *m; if (!m) { m = [[FTMaker alloc] initWithLimit:1 keep:80]; m->_texts = YES; } return m; }
+
+- (id)initWithLimit:(NSUInteger)limit keep:(NSUInteger)count {
+    if ((self = [super init])) {
+        _limit = limit;
+        _cache = [[NSCache alloc] init];
+        [_cache setCountLimit:count];       // a picture takes about 130 KB, a text 80
+        _jobs = [[NSMutableDictionary alloc] init];
+        _wanted = [[NSMutableArray alloc] init];
+        _expected = [[NSMutableArray alloc] init];
+    }
+    return self;
+}
+
+- (NSString *)keyFor:(FTItem *)i size:(CGSize)s {
+    if (_texts) return [NSString stringWithFormat:@"%d %@\n%@\n%@", (int)s.width, i.title, i.byline, i.meta];
+    return [NSString stringWithFormat:@"%d %@ %@ %d %@", (int)s.width, i.itemId, i.badge, (int)(i.progress * 100), i.kind == FTItemVideo ? nil : i.thumb];
+}
+
+- (UIImage *)get:(NSString *)key item:(FTItem *)item size:(CGSize)size card:(FTCard *)card {
+    UIImage *ready = [_cache objectForKey:key];
+    if (ready || size.width < 1 || size.height < 1) return ready;
+    FTJob *j = [_jobs objectForKey:key];
+    if (!j) {
+        j = [[FTJob alloc] init];
+        j->key = key;
+        j->item = item;
+        j->size = size;
+        j->cards = [[NSMutableArray alloc] init];
+        [_jobs setObject:j forKey:key];
+        [(card ? _wanted : _expected) addObject:j];
+    } else if (card && [_expected indexOfObjectIdenticalTo:j] != NSNotFound) {
+        [_expected removeObjectIdenticalTo:j];
+        [_wanted addObject:j];
+    }
+    if (card && [j->cards indexOfObjectIdenticalTo:card] == NSNotFound) [j->cards addObject:card];
+    // Later, so that a whole screen of requests is known before the first is chosen.
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(next) object:nil];
+    [self performSelector:@selector(next) withObject:nil afterDelay:0 inModes:[NSArray arrayWithObject:NSRunLoopCommonModes]];
+    return nil;
+}
+
+- (void)forgetExpected {
+    for (FTJob *j in _expected) [_jobs removeObjectForKey:j->key];
+    [_expected removeAllObjects];
+}
+
+- (BOOL)isWanted:(FTJob *)j {
+    for (FTCard *c in j->cards) if (c.window && [_texts ? c->_textKey : c->_pictureKey isEqualToString:j->key]) return YES;
+    return NO;
+}
+
+- (void)next {
+    while (_active < _limit && [_wanted count] + [_expected count]) {
+        NSMutableArray *from = [_wanted count] ? _wanted : _expected;
+        FTJob *j = [from objectAtIndex:0];
+        [from removeObjectAtIndex:0];
+        if (from == _wanted && ![self isWanted:j]) { [_jobs removeObjectForKey:j->key]; continue; }
+        _active++;
+        void (^done)(UIImage *, BOOL) = ^(UIImage *image, BOOL keep) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [self finish:j image:image keep:keep]; });
+        };
+        if (_texts) [self makeText:j done:done]; else [self makePicture:j done:done];
+    }
+}
+
+- (void)finish:(FTJob *)j image:(UIImage *)image keep:(BOOL)keep {
+    _active--;
+    [_jobs removeObjectForKey:j->key];
+    if (image && keep) [_cache setObject:image forKey:j->key];
+    for (FTCard *c in j->cards) {
+        if (![_texts ? c->_textKey : c->_pictureKey isEqualToString:j->key]) continue;
+        (_texts ? c->_text : c->_picture).image = image;
+    }
+    [self next];
+}
+
+- (void)makeText:(FTJob *)j done:(void (^)(UIImage *, BOOL))done {
+    static dispatch_queue_t queue;
+    if (!queue) queue = dispatch_queue_create("FTTexts", NULL);
+    dispatch_async(queue, ^{ @autoreleasepool { done(DrawText(j->item, j->size), YES); } });
+}
+
+// Previews of videos stay on disk: opening one is much cheaper for the A4 than a TLS connection.
+static NSString *PicturePath(FTItem *i) {
+    static NSString *dir;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dir = [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) objectAtIndex:0] stringByAppendingPathComponent:@"app.fivetube/Previews"];
+        NSFileManager *m = [NSFileManager defaultManager];
+        [m createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSArray *files = [m contentsOfDirectoryAtPath:dir error:NULL];
+        if ([files count] > 800) for (NSString *f in files) [m removeItemAtPath:[dir stringByAppendingPathComponent:f] error:NULL];
+    });
+    BOOL plain = [i.itemId rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"/."]].location == NSNotFound;
+    return i.kind == FTItemVideo && !i.live && [i.itemId length] && plain ? [dir stringByAppendingPathComponent:i.itemId] : nil;
+}
+
+- (void)makePicture:(FTJob *)j done:(void (^)(UIImage *, BOOL))done {
+    static dispatch_queue_t queue;
+    if (!queue) {
+        // The only core of the A4 belongs to the scrolling first.
+        queue = dispatch_queue_create("FTPictures", NULL);
+        dispatch_set_target_queue(queue, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0));
+    }
+    FTItem *i = j->item;
+    dispatch_async(queue, ^{ @autoreleasepool {
+        NSString *path = PicturePath(i);
+        UIImage *saved = path ? [UIImage imageWithData:[NSData dataWithContentsOfFile:path]] : nil;
+        if (saved) { done(DrawPicture(i, j->size, saved), YES); return; }
+        // For videos always ask for the 320x180 picture: it is a tenth of the size YouTube offers by default.
+        NSString *url = i.kind == FTItemVideo ? [NSString stringWithFormat:@"https://i.ytimg.com/vi/%@/mqdefault.jpg", i.itemId] : i.thumb;
+        NSURL *u = url ? [NSURL URLWithString:url] : nil;
+        if (!u) { done(DrawPicture(i, j->size, nil), YES); return; }
+        [FTNet send:[NSURLRequest requestWithURL:u] completion:^(NSData *d, NSInteger status, NSError *e) {
+            dispatch_async(queue, ^{ @autoreleasepool {
+                UIImage *src = d && status == 200 ? [UIImage imageWithData:d] : nil;
+                if (src && path) [d writeToFile:path atomically:YES];
+                done(DrawPicture(i, j->size, src), src != nil);
+            } });
+        }];
+    } });
+}
+@end
+
+@implementation FTImages
++ (void)purge {
+    [[FTMaker pictures]->_cache removeAllObjects];
+    [[FTMaker texts]->_cache removeAllObjects];
+}
+@end
+
+#pragma mark Cards
 
 @implementation FTCard
 
 - (id)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
-        self.opaque = NO;
-        self.backgroundColor = [UIColor clearColor];
-        self.contentMode = UIViewContentModeRedraw;
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitButton;
+        _picture = [[UIImageView alloc] initWithFrame:CGRectZero];
+        _picture.backgroundColor = [UIColor colorWithRed:0.17f green:0.19f blue:0.23f alpha:1];
+        _text = [[UIImageView alloc] initWithFrame:CGRectZero];
+        _text.backgroundColor = [FTSkin print];
+        _picture.opaque = _text.opaque = YES;
+        [self addSubview:_picture];
+        [self addSubview:_text];
     }
     return self;
 }
 
-+ (CGFloat)heightForWidth:(CGFloat)w { return floorf((w - 20) * 9 / 16) + 9 + 6 + 36 + 34 + 12; }
-
-- (CGRect)imageRect {
-    CGRect b = self.bounds;
-    // The shadow takes 4 points around the print, its white border 6 more.
-    CGFloat w = _horizontal ? floorf((b.size.height - 21) * 16 / 9) : b.size.width - 20;
-    return CGRectMake(10, 9, w, floorf(w * 9 / 16));
-}
-
-- (CGRect)pictureRect {
-    CGRect r = [self imageRect];
-    if (_item.kind != FTItemChannel) return r;
-    // Channels have square pictures.
-    CGFloat s = r.size.height;
-    return CGRectMake(r.origin.x + floorf((r.size.width - s) / 2), r.origin.y, s, s);
-}
+// An even height keeps the threads of the fabric in step from row to row.
++ (CGFloat)heightForWidth:(CGFloat)w { return ceilf((floorf((w - 20) * 9 / 16) + 9 + 6 + 36 + 34 + 12) / 2) * 2; }
 
 - (void)setItem:(FTItem *)item {
+    if (_item == item) return;
     _item = item;
     self.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", item.title ?: @"", item.byline ?: @""];
-    _image = nil;
-    // For videos always ask for the 320x180 picture: it is a tenth of the size YouTube offers by default.
-    _url = item.kind == FTItemVideo ? [NSString stringWithFormat:@"https://i.ytimg.com/vi/%@/mqdefault.jpg", item.itemId] : item.thumb;
-    _loaded = CGSizeZero;
+    _made = CGSizeZero;
     [self setNeedsLayout];
-    [self setNeedsDisplay];
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    // Jobs of cards outside the window are dropped, so ask again.
+    if (self.window && (!_picture.image || !_text.image)) { _made = CGSizeZero; [self setNeedsLayout]; }
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGSize s = [self pictureRect].size;
-    if (!_url || CGSizeEqualToSize(s, _loaded)) return;
-    _loaded = s;
-    _image = [FTImages cached:_url size:s];
-    if (_image) { [self setNeedsDisplay]; return; }
-    NSString *url = _url;
-    __weak FTCard *weak = self;
-    [FTImages load:url size:s completion:^(UIImage *image) {
-        FTCard *me = weak;
-        if (me && me->_url == url && CGSizeEqualToSize(me->_loaded, s)) { me->_image = image; [me setNeedsDisplay]; }
-    }];
+    CGSize b = self.bounds.size;
+    if (!_item || CGSizeEqualToSize(b, _made)) return;
+    _made = b;
+    FTParts p = Parts(b, _horizontal);
+    _picture.frame = p.picture;
+    _text.frame = p.text;
+    _shade.frame = CGRectMake(4, 3, b.width - 8, b.height - 8);
+    FTMaker *pictures = [FTMaker pictures], *texts = [FTMaker texts];
+    _pictureKey = [pictures keyFor:_item size:p.picture.size];
+    _textKey = [texts keyFor:_item size:p.text.size];
+    _picture.image = [pictures get:_pictureKey item:_item size:p.picture.size card:self];
+    _text.image = [texts get:_textKey item:_item size:p.text.size card:self];
 }
 
-- (void)setHighlighted:(BOOL)h { [super setHighlighted:h]; [self setNeedsDisplay]; }
-
-- (void)drawRect:(CGRect)rect {
-    CGRect b = self.bounds, box = [self imageRect], pic = [self pictureRect];
-    [[FTSkin print:self.highlighted] drawInRect:b];
-    [[UIColor colorWithRed:0.17f green:0.19f blue:0.23f alpha:1] set];
-    UIRectFill(box);
-    [_image drawInRect:pic];
-    [[UIColor colorWithWhite:0 alpha:0.45f] set];
-    [[UIBezierPath bezierPathWithRect:CGRectInset(box, 0.5f, 0.5f)] strokeWithBlendMode:kCGBlendModeNormal alpha:1];
-
-    if ([_item.badge length]) {
-        UIFont *f = [UIFont boldSystemFontOfSize:12];
-        CGSize s = [_item.badge sizeWithFont:f];
-        CGRect r = CGRectMake(CGRectGetMaxX(box) - ceilf(s.width) - 14, CGRectGetMaxY(box) - 25, ceilf(s.width) + 8, 19);
-        [(_item.live ? [FTTheme accent] : [UIColor colorWithWhite:0 alpha:0.8f]) set];
-        [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:3] fill];
-        [[UIColor whiteColor] set];
-        [_item.badge drawInRect:CGRectMake(r.origin.x + 4, r.origin.y + 2, s.width + 1, 16) withFont:f];
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    if (h && !_shade) {
+        _shade = [[UIView alloc] initWithFrame:CGRectInset(self.bounds, 4, 4)];
+        _shade.backgroundColor = [[FTTheme accent] colorWithAlphaComponent:0.25f];
+        _shade.userInteractionEnabled = NO;
+        [self addSubview:_shade];
     }
-    if (_item.progress > 0.01f) {
-        [[UIColor colorWithWhite:0 alpha:0.6f] set];
-        UIRectFillUsingBlendMode(CGRectMake(box.origin.x, CGRectGetMaxY(box) - 4, box.size.width, 4), kCGBlendModeNormal);
-        [[FTTheme accent] set];
-        UIRectFill(CGRectMake(box.origin.x, CGRectGetMaxY(box) - 4, box.size.width * MIN(1, _item.progress), 4));
-    }
-
-    CGRect t = _horizontal ? CGRectMake(CGRectGetMaxX(box) + 10, 8, b.size.width - CGRectGetMaxX(box) - 20, b.size.height - 18)
-                           : CGRectMake(11, CGRectGetMaxY(box) + 6, b.size.width - 22, b.size.height - CGRectGetMaxY(box) - 6);
-    UIFont *title = [UIFont boldSystemFontOfSize:14], *small = [UIFont systemFontOfSize:12];
-    [[FTTheme text] set];
-    CGSize ts = [_item.title sizeWithFont:title constrainedToSize:CGSizeMake(t.size.width, 36) lineBreakMode:FTBreakTail];
-    [_item.title drawInRect:CGRectMake(t.origin.x, t.origin.y, t.size.width, ts.height) withFont:title lineBreakMode:FTBreakTail];
-    [[FTTheme secondary] set];
-    CGFloat y = t.origin.y + ts.height + 2;
-    for (NSString *line in [NSArray arrayWithObjects:_item.byline ?: @"", _item.meta ?: @"", nil]) {
-        if (![line length]) continue;
-        [line drawInRect:CGRectMake(t.origin.x, y, t.size.width, 16) withFont:small lineBreakMode:FTBreakTail];
-        y += 16;
-    }
+    _shade.hidden = !h;
 }
 @end
 
-@interface FTCardCell () { NSMutableArray *_cards; NSUInteger _columns; BOOL _horizontal; }
+@interface FTCardCell () { NSMutableArray *_cards; NSUInteger _columns, _count; BOOL _horizontal; UIImageView *_paper; CGSize _paperSize; NSUInteger _paperCount, _paperColumns; }
 @end
 
 @implementation FTCardCell
+
+static CGRect CardFrame(CGSize row, NSUInteger columns, NSUInteger i, BOOL horizontal) {
+    CGFloat gap = horizontal ? 0 : 8, side = horizontal ? 6 : 14;
+    CGFloat w = floorf((row.width - side * 2 - gap * (columns - 1)) / columns);
+    return CGRectMake(side + (w + gap) * i, 0, w, row.height);
+}
+
+// Fabric with empty prints and their shadows in one opaque picture, the same for all rows of a kind.
+static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL horizontal) {
+    static NSCache *cache;
+    if (!cache) { cache = [[NSCache alloc] init]; [cache setCountLimit:4]; }
+    NSString *key = [NSString stringWithFormat:@"%d %d %d %d %d", (int)row.width, (int)row.height, (int)columns, (int)count, horizontal];
+    UIImage *i = [cache objectForKey:key];
+    if (i) return i;
+    UIGraphicsBeginImageContextWithOptions(row, YES, 0);
+    [[FTSkin fabric] set];
+    UIRectFill(CGRectMake(0, 0, row.width, row.height));
+    for (NSUInteger n = 0; n < count; n++) [[FTSkin card] drawInRect:CardFrame(row, columns, n, horizontal)];
+    i = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    if (i) [cache setObject:i forKey:key];
+    return i;
+}
+
++ (void)expect:(NSArray *)rows size:(CGSize)size columns:(NSUInteger)columns horizontal:(BOOL)horizontal {
+    FTMaker *pictures = [FTMaker pictures], *texts = [FTMaker texts];
+    [pictures forgetExpected];
+    [texts forgetExpected];
+    FTParts p = Parts(CardFrame(size, columns, 0, horizontal).size, horizontal);
+    for (NSArray *row in rows) for (FTItem *i in row) {
+        [pictures get:[pictures keyFor:i size:p.picture.size] item:i size:p.picture.size card:nil];
+        [texts get:[texts keyFor:i size:p.text.size] item:i size:p.text.size card:nil];
+    }
+}
+
 - (void)setItems:(NSArray *)items columns:(NSUInteger)columns horizontal:(BOOL)horizontal target:(id)target action:(SEL)action {
-    self.selectionStyle = UITableViewCellSelectionStyleNone;
-    self.backgroundColor = [UIColor clearColor];
-    self.contentView.backgroundColor = [UIColor clearColor];
-    if (!_cards) _cards = [[NSMutableArray alloc] init];
+    if (!_cards) {
+        _cards = [[NSMutableArray alloc] init];
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _paper = [[UIImageView alloc] initWithFrame:self.bounds];
+        _paper.opaque = YES;
+        self.backgroundView = _paper;
+        self.contentView.backgroundColor = [UIColor clearColor];
+    }
     _columns = MAX(1u, columns);
     _horizontal = horizontal;
-    while ([_cards count] < [items count]) {
+    _count = [items count];
+    while ([_cards count] < _count) {
         FTCard *c = [[FTCard alloc] initWithFrame:CGRectZero];
         [c addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
         [_cards addObject:c];
@@ -285,7 +486,7 @@ UITableView *FTTable(id owner, CGRect frame) {
     }
     for (NSUInteger i = 0; i < [_cards count]; i++) {
         FTCard *c = [_cards objectAtIndex:i];
-        c.hidden = i >= [items count];
+        c.hidden = i >= _count;
         c.horizontal = horizontal;
         if (!c.hidden) c.item = [items objectAtIndex:i];
     }
@@ -293,42 +494,65 @@ UITableView *FTTable(id owner, CGRect frame) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGRect b = self.contentView.bounds;
-    CGFloat gap = _horizontal ? 0 : 8, side = _horizontal ? 6 : 14;
-    CGFloat w = floorf((b.size.width - side * 2 - gap * (_columns - 1)) / _columns);
-    for (NSUInteger i = 0; i < [_cards count]; i++)
-        [[_cards objectAtIndex:i] setFrame:CGRectMake(side + (w + gap) * i, 0, w, b.size.height)];
+    CGSize b = self.contentView.bounds.size;
+    if (b.width < 1 || b.height < 1) return;
+    // When the device turns, the width changes first and the number of columns a moment later.
+    if (!CGSizeEqualToSize(b, _paperSize) || _count != _paperCount || _columns != _paperColumns) {
+        _paperSize = b;
+        _paperCount = _count;
+        _paperColumns = _columns;
+        _paper.image = Paper(b, _columns, _count, _horizontal);
+    }
+    for (NSUInteger i = 0; i < _count; i++) [[_cards objectAtIndex:i] setFrame:CardFrame(b, _columns, i, _horizontal)];
+}
+@end
+
+// Fabric, title and the seam under it, drawn once into one opaque layer.
+@interface FTHeaderView : UIView { @public NSString *_title; }
+@end
+@implementation FTHeaderView
+- (void)drawRect:(CGRect)rect {
+    CGRect b = self.bounds;
+    [[FTSkin fabric] set];
+    UIRectFill(b);
+    CGRect t = CGRectMake(20, b.size.height - 40, b.size.width - 40, 26);
+    UIFont *f = [UIFont boldSystemFontOfSize:19];
+    [[UIColor colorWithWhite:0 alpha:0.75f] set];
+    [_title drawInRect:CGRectOffset(t, 0, -1) withFont:f lineBreakMode:FTBreakTail];
+    [[FTTheme light] set];
+    [_title drawInRect:t withFont:f lineBreakMode:FTBreakTail];
+    UIBezierPath *seam = [UIBezierPath bezierPath];
+    [seam moveToPoint:CGPointMake(20, b.size.height - 9)];
+    [seam addLineToPoint:CGPointMake(b.size.width - 20, b.size.height - 9)];
+    [seam setLineDash:(CGFloat[]){7, 4} count:2 phase:0];
+    seam.lineWidth = 1.5f;
+    [[UIColor colorWithRed:1 green:0.45f blue:0.38f alpha:0.8f] set];
+    [seam stroke];
 }
 @end
 
 @implementation FTHeaderCell {
-    CAShapeLayer *_seam;
+    FTHeaderView *_view;
 }
 - (id)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)rid {
     if ((self = [super initWithStyle:style reuseIdentifier:rid])) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        self.backgroundColor = [UIColor clearColor];
-        self.contentView.backgroundColor = [UIColor clearColor];
-        _label = FTEngrave(FTLabel(19, YES, [FTTheme light]), NO);
-        // A seam under the title.
-        _seam = [CAShapeLayer layer];
-        _seam.lineDashPattern = [NSArray arrayWithObjects:[NSNumber numberWithInt:7], [NSNumber numberWithInt:4], nil];
-        _seam.strokeColor = [[UIColor colorWithRed:1 green:0.45f blue:0.38f alpha:0.8f] CGColor];
-        _seam.lineWidth = 1.5f;
-        _seam.shadowOpacity = 0;
-        [self.contentView.layer addSublayer:_seam];
-        [self.contentView addSubview:_label];
+        _view = [[FTHeaderView alloc] initWithFrame:self.contentView.bounds];
+        _view.opaque = YES;
+        _view.contentMode = UIViewContentModeRedraw;
+        _view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _view.isAccessibilityElement = YES;
+        _view.accessibilityTraits = UIAccessibilityTraitStaticText;
+        [self.contentView addSubview:_view];
     }
     return self;
 }
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGRect b = self.contentView.bounds;
-    _label.frame = CGRectMake(20, b.size.height - 40, b.size.width - 40, 26);
-    UIBezierPath *seam = [UIBezierPath bezierPath];
-    [seam moveToPoint:CGPointMake(20, b.size.height - 9)];
-    [seam addLineToPoint:CGPointMake(b.size.width - 20, b.size.height - 9)];
-    _seam.path = [seam CGPath];
+- (NSString *)title { return _view->_title; }
+- (void)setTitle:(NSString *)title {
+    if ([title isEqualToString:_view->_title]) return;
+    _view->_title = [title copy];
+    _view.accessibilityLabel = title;
+    [_view setNeedsDisplay];
 }
 @end
 

@@ -69,8 +69,9 @@
 + (void)count:(NSInteger)change {
     dispatch_async(dispatch_get_main_queue(), ^{
         static NSInteger active;
+        BOOL was = active > 0;
         active += change;
-        [UIApplication sharedApplication].networkActivityIndicatorVisible = active > 0;
+        if (was != active > 0) [UIApplication sharedApplication].networkActivityIndicatorVisible = active > 0;
     });
 }
 

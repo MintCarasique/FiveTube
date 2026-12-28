@@ -68,18 +68,18 @@ static void Clip(CGRect r, CGFloat radius) { [[UIBezierPath bezierPathWithRounde
     return color;
 }
 
-+ (UIImage *)print:(BOOL)pressed {
-    static UIImage *images[2];
-    if (!images[pressed]) images[pressed] = [Draw(CGSizeMake(24, 24), NO, ^(CGContextRef c) {
++ (UIColor *)print { static UIColor *c; if (!c) c = C(0xFBFAF6); return c; }
+
++ (UIImage *)card {
+    FT_ONCE(([Draw(CGSizeMake(24, 24), NO, ^(CGContextRef c) {
         CGContextSaveGState(c);
-        CGContextSetShadowWithColor(c, CGSizeMake(0, pressed ? 1 : 2), pressed ? 2 : 4, [G(0, 0.65f) CGColor]);
-        [(pressed ? C(0xF3D2CD) : C(0xFBFAF6)) set];
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 2), 4, [G(0, 0.65f) CGColor]);
+        [[self print] set];
         [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(4, 3, 16, 16) cornerRadius:2] fill];
         CGContextRestoreGState(c);
         [G(1, 1) set];
         UIRectFill(CGRectMake(5, 3, 14, 1));
-    }) resizableImageWithCapInsets:UIEdgeInsetsMake(10, 10, 12, 10)];
-    return images[pressed];
+    }) resizableImageWithCapInsets:UIEdgeInsetsMake(10, 10, 12, 10)]));
 }
 
 + (UIImage *)paper {

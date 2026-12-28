@@ -76,7 +76,22 @@ static UIImage *FTBarImage(UIImage *i) {
     [tabs fill];
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
+    [self fadeSplashFrom:tabs.view];
     return YES;
+}
+
+// Continues the launch image over the first screen and lets it melt away.
+- (void)fadeSplashFrom:(UIView *)view {
+    BOOL wide = view.bounds.size.width > view.bounds.size.height;
+    NSString *path = [[NSBundle mainBundle] pathForResource:wide ? @"Default-Landscape~ipad" : @"Default-Portrait~ipad" ofType:@"png"];
+    UIImageView *splash = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:path]];
+    splash.frame = view.bounds;
+    splash.contentMode = UIViewContentModeScaleAspectFill;
+    splash.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    splash.clipsToBounds = YES;
+    [view addSubview:splash];
+    [UIView animateWithDuration:0.4 delay:0.8 options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{ splash.alpha = 0; } completion:^(BOOL finished) { [splash removeFromSuperview]; }];
 }
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)app {
     [FTImages purge];

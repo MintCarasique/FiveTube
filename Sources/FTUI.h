@@ -8,10 +8,8 @@ typedef enum {
 
 void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 
-// Thumbnails: decoded off the main thread at display size, few kept in memory.
+// Ready pictures and texts of cards. Everything slow happens off the main thread.
 @interface FTImages : NSObject
-+ (UIImage *)cached:(NSString *)url size:(CGSize)size;
-+ (void)load:(NSString *)url size:(CGSize)size completion:(void (^)(UIImage *image))block;
 + (void)purge;
 @end
 
@@ -25,7 +23,7 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 - (CGFloat)fittingWidth;
 @end
 
-// A video, channel or playlist. Draws itself into one opaque layer: the A4 scrolls that smoothly.
+// A video, channel or playlist: two opaque pictures, drawn in the background, on the paper that the cell provides.
 @interface FTCard : UIControl
 @property (nonatomic, strong) FTItem *item;
 @property (nonatomic) BOOL horizontal;  // picture on the left, text on the right
@@ -34,10 +32,12 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 
 @interface FTCardCell : UITableViewCell
 - (void)setItems:(NSArray *)items columns:(NSUInteger)columns horizontal:(BOOL)horizontal target:(id)target action:(SEL)action;
+// Prepares rows (arrays of items) that are about to scroll in.
++ (void)expect:(NSArray *)rows size:(CGSize)size columns:(NSUInteger)columns horizontal:(BOOL)horizontal;
 @end
 
 @interface FTHeaderCell : UITableViewCell
-@property (nonatomic, strong) UILabel *label;
+@property (nonatomic, copy) NSString *title;
 @end
 
 // Choices in a system popover, confirmations in a system action sheet. Both point at the control that opened them.

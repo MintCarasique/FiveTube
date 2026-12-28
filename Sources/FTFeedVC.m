@@ -45,6 +45,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     UITableView *_table;
     NSArray *_rows;                 // NSString for a heading, NSArray for a row of items
     NSUInteger _columns;
+    NSInteger _lastRow;
     NSUInteger _request;            // answers to older requests are dropped
     BOOL _loading;
     BOOL _search;
@@ -301,11 +302,18 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     id row = [_rows objectAtIndex:(NSUInteger)ip.row];
     if ([row isKindOfClass:[NSString class]]) {
         FTHeaderCell *c = [t dequeueReusableCellWithIdentifier:@"h"] ?: [[FTHeaderCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"h"];
-        c.label.text = row;
+        c.title = row;
         return c;
     }
     FTCardCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[FTCardCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"c"];
     [c setItems:row columns:_columns horizontal:NO target:self action:@selector(cardTapped:)];
+    // Have the next two rows in the direction of the movement drawn before they are needed.
+    NSInteger step = ip.row < _lastRow ? -1 : 1;
+    _lastRow = ip.row;
+    NSMutableArray *ahead = [NSMutableArray array];
+    for (NSInteger i = ip.row + step; i >= 0 && i < (NSInteger)[_rows count] && [ahead count] < 2; i += step)
+        if ([[_rows objectAtIndex:(NSUInteger)i] isKindOfClass:[NSArray class]]) [ahead addObject:[_rows objectAtIndex:(NSUInteger)i]];
+    [FTCardCell expect:ahead size:CGSizeMake(t.bounds.size.width, [self tableView:t heightForRowAtIndexPath:ip]) columns:_columns horizontal:NO];
     return c;
 }
 
@@ -423,7 +431,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
         _field.placeholder = @"Найти видео";
         _field.autocorrectionType = UITextAutocorrectionTypeNo;
         _field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        _field.backgroundImage = [[UIImage alloc] init];    // the metal of the bar shows through
+        _field.backgroundImage = [[UIImage alloc] init];    // the bar shows through
         _field.delegate = self;
         self.navigationItem.titleView = _field;
     }

@@ -6,7 +6,8 @@
 + (UIImage *)navBar;              // smooth silver, like the iPad's own bars
 + (UIImage *)glossBar;            // the black tab bar
 + (UIColor *)fabric;
-+ (UIImage *)print:(BOOL)pressed; // white photo print with a shadow
++ (UIColor *)print;               // white photo paper
++ (UIImage *)card;                // a sheet of it with a shadow
 + (UIImage *)paper;               // sheet for texts
 + (UIImage *)bezel;               // frame around the video
 + (UIImage *)key:(int)tone pressed:(BOOL)pressed height:(CGFloat)height;   // tone: 0 steel, 1 red, 2 graphite
