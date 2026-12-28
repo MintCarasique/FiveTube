@@ -55,6 +55,7 @@ for f in Foundation CoreFoundation UIKit CoreGraphics QuartzCore AVFoundation Co
 done
 ld -arch armv7 -platform_version ios 5.0 6.0 -e start -undefined dynamic_lookup -dead_strip -headerpad 0x200 \
     build/obj/*.o "${LIBS[@]}" "$TOOLCHAIN"/usr/lib/clang/*/lib/darwin/libclang_rt.ios.a -o "$APP/FiveTube"
+python3 toolchain/thumb.py "$APP/FiveTube"
 strip -x "$APP/FiveTube"
 
 cp Resources/*.png Resources/certs/*.cer "$APP/"
