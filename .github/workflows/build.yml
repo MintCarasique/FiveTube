@@ -62,12 +62,12 @@ jobs:
       - name: Publish the release
         run: |
           cat > notes.md <<'NOTES'
-          Для iPad первого поколения с iOS 5 и jailbreak.
+          For a jailbroken first-generation iPad with iOS 5.
 
-          - **FiveTube.ipa**: нужен AppSync для iOS 5, ставится по USB.
-          - **FiveTube.deb**: AppSync не нужен, ставится на iPad командой `dpkg -i FiveTube.deb` от имени root или через iFile.
+          - **FiveTube.ipa**: needs AppSync for iOS 5, installs over USB.
+          - **FiveTube.deb**: needs no AppSync; install it on the iPad with `dpkg -i FiveTube.deb` as root, or with iFile.
 
-          Контрольные суммы SHA-256:
+          SHA-256 checksums:
 
           NOTES
           sha256sum FiveTube.ipa FiveTube.deb | sed 's/^/    /' >> notes.md
