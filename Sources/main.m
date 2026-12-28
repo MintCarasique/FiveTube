@@ -7,7 +7,7 @@
 
 #pragma mark Tabs
 
-// Its class marks the bars that get the metal look: bars inside popovers keep the system's own.
+// Its class marks the bars that get the silver look: bars inside popovers keep the system's own.
 @interface FTNav : UINavigationController
 @end
 @implementation FTNav
@@ -28,7 +28,7 @@ static UIImage *FTBarImage(UIImage *i) {
 
 + (void)dress {
     UINavigationBar *bar = [UINavigationBar appearanceWhenContainedIn:[FTNav class], nil];
-    [bar setBackgroundImage:FTBarImage([FTSkin metalBar]) forBarMetrics:UIBarMetricsDefault];
+    [bar setBackgroundImage:FTBarImage([FTSkin navBar]) forBarMetrics:UIBarMetricsDefault];
     [bar setTitleTextAttributes:FTTextLook(20, NO)];
     UIBarButtonItem *key = [UIBarButtonItem appearanceWhenContainedIn:[FTNav class], nil];
     [key setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];

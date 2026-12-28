@@ -43,7 +43,7 @@ for (n, w, h) in [("Default-Portrait~ipad", 768, 1004), ("Default-Landscape~ipad
     image(n, w, h) { c in
         let W = CGFloat(w), H = CGFloat(h)
         c.setFillColor(col(0x4A5361)); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
-        gradient(c, CGRect(x: 0, y: H - 44, width: W, height: 44), [col(0xE4E7EB), col(0xB9BEC6), col(0x9299A4)])
+        gradient(c, CGRect(x: 0, y: H - 44, width: W, height: 44), [col(0xF1F2F5), col(0xD0D3DA), col(0xA9AEB9)])
         c.setFillColor(col(0x0C0E11)); c.fill(CGRect(x: 0, y: 0, width: W, height: 49))
         gradient(c, CGRect(x: 0, y: 25, width: W, height: 24), [col(0x565C66), col(0x272B31)])
     }

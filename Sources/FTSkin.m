@@ -33,18 +33,11 @@ static void Clip(CGRect r, CGFloat radius) { [[UIBezierPath bezierPathWithRounde
 
 @implementation FTSkin
 
-+ (UIImage *)metalBar {
-    FT_ONCE((Draw(CGSizeMake(128, 44), YES, ^(CGContextRef c) {
-        Gradient(c, CGRectMake(0, 0, 128, 44), [NSArray arrayWithObjects:C(0xE4E7EB), C(0xB9BEC6), C(0x9299A4), nil], (CGFloat[]){0, 0.55f, 1});
-        // Long scratches of the brush, wrapped around the edge of the tile.
-        for (int y = 0; y < 44; y++) for (int k = 0; k < 5; k++) {
-            CGFloat x = Rnd() * 128, w = 30 + Rnd() * 90, a = Rnd() * 0.10f;
-            [G(Rnd() > 0.5f ? 1 : 0, a) set];
-            UIRectFillUsingBlendMode(CGRectMake(x, y, w, 1), kCGBlendModeNormal);
-            UIRectFillUsingBlendMode(CGRectMake(x - 128, y, w, 1), kCGBlendModeNormal);
-        }
-        [G(1, 0.8f) set]; UIRectFillUsingBlendMode(CGRectMake(0, 0, 128, 1), kCGBlendModeNormal);
-        [C(0x4B515B) set]; UIRectFill(CGRectMake(0, 43, 128, 1));
++ (UIImage *)navBar {
+    FT_ONCE((Draw(CGSizeMake(8, 44), YES, ^(CGContextRef c) {
+        Gradient(c, CGRectMake(0, 0, 8, 44), [NSArray arrayWithObjects:C(0xF1F2F5), C(0xD0D3DA), C(0xA9AEB9), nil], (CGFloat[]){0, 0.5f, 1});
+        [G(1, 0.9f) set]; UIRectFillUsingBlendMode(CGRectMake(0, 0, 8, 1), kCGBlendModeNormal);
+        [C(0x5B616C) set]; UIRectFill(CGRectMake(0, 43, 8, 1));
     })));
 }
 

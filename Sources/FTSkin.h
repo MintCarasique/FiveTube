@@ -1,9 +1,9 @@
 #import <UIKit/UIKit.h>
 
-// Materials of the interface: brushed metal, stitched fabric, paper, glossy buttons.
+// Materials of the interface: silver bars, stitched fabric, paper, glossy buttons.
 // Everything is drawn once in code and cached, so scrolling only copies ready pictures.
 @interface FTSkin : NSObject
-+ (UIImage *)metalBar;            // stretch vertically, tile horizontally
++ (UIImage *)navBar;              // smooth silver, like the iPad's own bars
 + (UIImage *)glossBar;            // the black tab bar
 + (UIColor *)fabric;
 + (UIImage *)print:(BOOL)pressed; // white photo print with a shadow
