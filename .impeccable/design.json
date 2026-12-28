@@ -1,0 +1,518 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T20:01:06Z",
+  "title": "Design System: FiveTube",
+  "extensions": {
+    "colorMeta": {
+      "signal-red": {
+        "role": "primary",
+        "displayName": "Signal Red",
+        "canonical": "#FF4A3D",
+        "tonalRamp": [
+          "#210000",
+          "#4D0102",
+          "#7F0606",
+          "#B60E0E",
+          "#E7342A",
+          "#FC7666",
+          "#FDB4A9",
+          "#FFE9E5"
+        ]
+      },
+      "oxide-red": {
+        "role": "primary",
+        "displayName": "Oxide Red",
+        "canonical": "#B3170D",
+        "tonalRamp": [
+          "#210000",
+          "#4D0100",
+          "#800502",
+          "#B31B11",
+          "#DC4838",
+          "#FD7664",
+          "#FDB4A8",
+          "#FFE9E5"
+        ]
+      },
+      "key-red": {
+        "role": "primary",
+        "displayName": "Key Red",
+        "canonical": "#C61E13",
+        "tonalRamp": [
+          "#200000",
+          "#4D0000",
+          "#800200",
+          "#B80701",
+          "#E14031",
+          "#FE7563",
+          "#FDB4A8",
+          "#FFE9E5"
+        ]
+      },
+      "switch-red": {
+        "role": "primary",
+        "displayName": "Switch Red",
+        "canonical": "#D6291F",
+        "tonalRamp": [
+          "#210000",
+          "#4D0101",
+          "#800504",
+          "#B60E0A",
+          "#E33C2F",
+          "#FC7665",
+          "#FDB4A9",
+          "#FFE9E5"
+        ]
+      },
+      "seam-red": {
+        "role": "primary",
+        "displayName": "Seam Red",
+        "canonical": "#FF7361",
+        "tonalRamp": [
+          "#200000",
+          "#4D0000",
+          "#810000",
+          "#AE281D",
+          "#D64F40",
+          "#F77B6A",
+          "#FEB4A8",
+          "#FFE9E5"
+        ]
+      },
+      "slate-fabric": {
+        "role": "neutral",
+        "displayName": "Slate Fabric",
+        "canonical": "#4A5361",
+        "tonalRamp": [
+          "#090B10",
+          "#20252E",
+          "#3B424E",
+          "#596270",
+          "#798392",
+          "#9DA6B4",
+          "#C2CAD5",
+          "#EAEFF6"
+        ]
+      },
+      "photo-print": {
+        "role": "neutral",
+        "displayName": "Photo Print",
+        "canonical": "#FBFAF6",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#262523",
+          "#43423F",
+          "#62615E",
+          "#83827F",
+          "#A6A5A2",
+          "#CAC9C6",
+          "#EFEEED"
+        ]
+      },
+      "sheet-paper": {
+        "role": "neutral",
+        "displayName": "Sheet Paper",
+        "canonical": "#F4F1E9",
+        "tonalRamp": [
+          "#0C0B09",
+          "#262521",
+          "#44423C",
+          "#64615A",
+          "#85827B",
+          "#A7A59E",
+          "#CBC9C4",
+          "#EFEEEB"
+        ]
+      },
+      "paper-line": {
+        "role": "neutral",
+        "displayName": "Paper Line",
+        "canonical": "#CFC9BB",
+        "tonalRamp": [
+          "#0D0B07",
+          "#28251D",
+          "#464237",
+          "#666155",
+          "#878275",
+          "#AAA599",
+          "#CDC9BF",
+          "#F1EEE8"
+        ]
+      },
+      "graphite-ink": {
+        "role": "neutral",
+        "displayName": "Graphite Ink",
+        "canonical": "#23272D",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#222529",
+          "#3E4248",
+          "#5D6268",
+          "#7E838A",
+          "#A1A5AC",
+          "#C6C9CF",
+          "#ECEFF2"
+        ]
+      },
+      "pencil-grey": {
+        "role": "neutral",
+        "displayName": "Pencil Grey",
+        "canonical": "#6C6F75",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#404247",
+          "#5E6167",
+          "#7F8288",
+          "#A2A5AB",
+          "#C7C9CE",
+          "#EDEEF1"
+        ]
+      },
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Chalk",
+        "canonical": "#F1F4F7",
+        "tonalRamp": [
+          "#0A0B0C",
+          "#242527",
+          "#404244",
+          "#5F6164",
+          "#808385",
+          "#A3A5A8",
+          "#C7C9CB",
+          "#EDEEF0"
+        ]
+      },
+      "key-steel": {
+        "role": "neutral",
+        "displayName": "Key Steel",
+        "canonical": "#C8CDD4",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#3F4247",
+          "#5D6268",
+          "#7E8389",
+          "#A1A5AB",
+          "#C6C9CE",
+          "#ECEFF1"
+        ]
+      },
+      "steel-edge": {
+        "role": "neutral",
+        "displayName": "Steel Edge",
+        "canonical": "#5C636D",
+        "tonalRamp": [
+          "#090B0E",
+          "#21252B",
+          "#3D424B",
+          "#5B626C",
+          "#7C838D",
+          "#9FA6AF",
+          "#C4CAD1",
+          "#EBEFF3"
+        ]
+      },
+      "bar-silver": {
+        "role": "neutral",
+        "displayName": "Bar Silver",
+        "canonical": "#D0D3DA",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#404247",
+          "#5F6167",
+          "#808289",
+          "#A2A5AB",
+          "#C7C9CE",
+          "#EDEEF1"
+        ]
+      },
+      "tab-black": {
+        "role": "neutral",
+        "displayName": "Tab Black",
+        "canonical": "#0C0E11",
+        "tonalRamp": [
+          "#0A0B0C",
+          "#242527",
+          "#404245",
+          "#5F6165",
+          "#808287",
+          "#A3A5A9",
+          "#C7C9CC",
+          "#EDEEF0"
+        ]
+      },
+      "bezel-black": {
+        "role": "neutral",
+        "displayName": "Bezel Black",
+        "canonical": "#15171A",
+        "tonalRamp": [
+          "#0A0B0C",
+          "#242527",
+          "#404245",
+          "#5F6165",
+          "#808286",
+          "#A3A5A9",
+          "#C7C9CC",
+          "#EDEEF0"
+        ]
+      },
+      "empty-picture": {
+        "role": "neutral",
+        "displayName": "Empty Picture",
+        "canonical": "#2B303B",
+        "tonalRamp": [
+          "#090B0F",
+          "#22252C",
+          "#3D424C",
+          "#5C616D",
+          "#7C828F",
+          "#9FA5B1",
+          "#C5C9D3",
+          "#ECEEF4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "code": {
+        "displayName": "Code",
+        "purpose": "The sign-in code."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Navigation bar titles and the video title."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Shelf headings on fabric."
+      },
+      "message": {
+        "displayName": "Message",
+        "purpose": "Empty and error messages, popover options."
+      },
+      "list": {
+        "displayName": "List",
+        "purpose": "Search suggestions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Keys and card titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Video description and details."
+      },
+      "bar-key": {
+        "displayName": "Bar Key",
+        "purpose": "Navigation bar buttons and badges."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Channel and views on a card."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "Subtitles over the video."
+      },
+      "subtitle-fullscreen": {
+        "displayName": "Subtitle Fullscreen",
+        "purpose": "Subtitles in full screen."
+      }
+    },
+    "shadows": [
+      {
+        "name": "print",
+        "value": "0 2px 4px rgba(0,0,0,0.65)",
+        "purpose": "cards."
+      },
+      {
+        "name": "sheet",
+        "value": "0 2px 5px rgba(0,0,0,0.6)",
+        "purpose": "the details sheet."
+      },
+      {
+        "name": "bezel",
+        "value": "0 3px 5px rgba(0,0,0,0.7)",
+        "purpose": "the video frame."
+      },
+      {
+        "name": "knob",
+        "value": "0 2px 3px rgba(0,0,0,0.8)",
+        "purpose": "the slider's knob."
+      },
+      {
+        "name": "key-lip",
+        "value": "0 1px 0 rgba(255,255,255,0.6)",
+        "purpose": "the lit lower edge of a key, as if set into the surface."
+      }
+    ],
+    "motion": [
+      {
+        "name": "splash-fade",
+        "value": "0.4s ease-in-out 0.8s",
+        "purpose": "The launch image fades to the first screen."
+      },
+      {
+        "name": "controls-hide",
+        "value": "4s",
+        "purpose": "Player controls hide after this delay while playing, without animation."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "three-columns",
+        "value": "601px"
+      },
+      {
+        "name": "four-columns",
+        "value": "901px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Steel Key",
+      "kind": "button",
+      "refersTo": "key-steel",
+      "description": "Default key for an action.",
+      "html": "<button class=\"ds-key\">Subscribe</button>",
+      "css": ".ds-key{font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#23272D;text-shadow:0 1px 0 rgba(255,255,255,.7);height:38px;padding:0 14px;border:1px solid #5C636D;border-radius:6px;background:linear-gradient(#FFFFFF 0%,#E3E6EA 50%,#C8CDD4 50%,#DFE3E8 100%);box-shadow:0 1px 0 rgba(255,255,255,.6);cursor:pointer;} .ds-key:active{background:linear-gradient(rgba(0,0,0,.28),rgba(0,0,0,.28)),linear-gradient(#FFFFFF 0%,#E3E6EA 50%,#C8CDD4 50%,#DFE3E8 100%);} .ds-key:focus-visible{outline:2px solid #FF4A3D;outline-offset:2px;}"
+    },
+    {
+      "name": "Red Key",
+      "kind": "button",
+      "refersTo": "key-red",
+      "description": "The same key switched on.",
+      "html": "<button class=\"ds-key-on\" aria-pressed=\"true\">Subscribed</button>",
+      "css": ".ds-key-on{font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#F1F4F7;text-shadow:0 -1px 0 rgba(0,0,0,.5);height:38px;padding:0 14px;border:1px solid #6E0F08;border-radius:6px;background:linear-gradient(#F7A59E 0%,#E04A3F 50%,#C61E13 50%,#E0453A 100%);box-shadow:0 1px 0 rgba(255,255,255,.6);cursor:pointer;} .ds-key-on:active{background:linear-gradient(rgba(0,0,0,.28),rgba(0,0,0,.28)),linear-gradient(#F7A59E 0%,#E04A3F 50%,#C61E13 50%,#E0453A 100%);} .ds-key-on:focus-visible{outline:2px solid #FF4A3D;outline-offset:2px;}"
+    },
+    {
+      "name": "Bar Key",
+      "kind": "button",
+      "refersTo": "bar-key",
+      "description": "Button in the navigation bar.",
+      "html": "<button class=\"ds-barkey\">Refresh</button>",
+      "css": ".ds-barkey{font-family:Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;color:#23272D;text-shadow:0 1px 0 rgba(255,255,255,.7);height:30px;padding:0 14px;border:1px solid #5C636D;border-radius:5px;background:linear-gradient(#FFFFFF 0%,#E3E6EA 50%,#C8CDD4 50%,#DFE3E8 100%);box-shadow:0 1px 0 rgba(255,255,255,.6);cursor:pointer;} .ds-barkey:active{background:linear-gradient(rgba(0,0,0,.28),rgba(0,0,0,.28)),linear-gradient(#FFFFFF 0%,#E3E6EA 50%,#C8CDD4 50%,#DFE3E8 100%);} .ds-barkey:focus-visible{outline:2px solid #FF4A3D;outline-offset:2px;}"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "navigation-bar",
+      "description": "Smooth silver bar with a pressed title.",
+      "html": "<div class=\"ds-nav\">Home</div>",
+      "css": ".ds-nav{font-family:Helvetica,Arial,sans-serif;box-sizing:border-box;height:44px;line-height:42px;text-align:center;font-size:20px;font-weight:700;color:#23272D;text-shadow:0 1px 0 rgba(255,255,255,.7);background:linear-gradient(#F1F2F5,#D0D3DA 50%,#A9AEB9);border-top:1px solid #FDFDFE;border-bottom:1px solid #5B616C;}"
+    },
+    {
+      "name": "Tab Bar",
+      "kind": "nav",
+      "refersTo": "tab-bar",
+      "description": "Black gloss; the selected tab glows red.",
+      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab ds-tab-on\" aria-current=\"page\"><svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 11 12 4l8 7M6 10v10h12V10\"/></svg><span>Home</span></button><button class=\"ds-tab\"><svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 7v5l3.5 2\"/></svg><span>History</span></button></nav>",
+      "css": ".ds-tabs{display:flex;justify-content:center;height:49px;background:linear-gradient(#565C66,#272B31) 0 0/100% 24px no-repeat,#0C0E11;border-top:1px solid #000;box-sizing:border-box;} .ds-tab{font-family:Helvetica,Arial,sans-serif;width:76px;border:0;padding:1px 0 0;background:none;color:#B8B8B8;font-size:10px;font-weight:700;cursor:pointer;} .ds-tab svg{display:block;margin:0 auto;} .ds-tab-on{background:radial-gradient(circle at 38px 22px,rgba(255,64,46,.6),rgba(230,26,13,0) 30px);} .ds-tab-on svg{color:#FF4A3D;} .ds-tab-on span{color:#FFF;} .ds-tab:focus-visible{outline:2px solid #FF4A3D;outline-offset:2px;}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "bar-key",
+      "description": "Sections of Explore, in the navigation bar.",
+      "html": "<div class=\"ds-segs\"><button class=\"ds-seg ds-seg-on\" aria-pressed=\"true\">Music</button><button class=\"ds-seg\" aria-pressed=\"false\">Gaming</button><button class=\"ds-seg\" aria-pressed=\"false\">News</button></div>",
+      "css": ".ds-segs{display:inline-flex;border:1px solid #5C636D;border-radius:5px;overflow:hidden;box-shadow:0 1px 0 rgba(255,255,255,.6);} .ds-seg{font-family:Helvetica,Arial,sans-serif;width:110px;height:28px;border:0;border-right:1px solid #5C636D;font-size:13px;font-weight:700;color:#23272D;text-shadow:0 1px 0 rgba(255,255,255,.7);background:linear-gradient(#FFFFFF 0%,#E3E6EA 50%,#C8CDD4 50%,#DFE3E8 100%);cursor:pointer;} .ds-seg:last-child{border-right:0;} .ds-seg:active{background:linear-gradient(rgba(0,0,0,.28),rgba(0,0,0,.28)),linear-gradient(#FFFFFF 0%,#E3E6EA 50%,#C8CDD4 50%,#DFE3E8 100%);} .ds-seg-on{color:#FFF;text-shadow:0 -1px 0 rgba(0,0,0,.5);background:linear-gradient(#F7A59E 0%,#E04A3F 50%,#C61E13 50%,#E0453A 100%);} .ds-seg:focus-visible{outline:2px solid #FF4A3D;outline-offset:-3px;}"
+    },
+    {
+      "name": "Video Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A photo print with its caption.",
+      "html": "<div class=\"ds-cloth\"><button class=\"ds-card\"><span class=\"ds-pic\"><span class=\"ds-badge\">12:34</span><span class=\"ds-prog\"></span></span><span class=\"ds-t\">Video title on up to two lines</span><span class=\"ds-m\">Channel</span><span class=\"ds-m\">Views and date</span></button></div>",
+      "css": ".ds-cloth{padding:14px;background:repeating-linear-gradient(90deg,rgba(0,0,0,.06) 0 1px,rgba(255,255,255,.06) 1px 2px),repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 1px,rgba(0,0,0,.06) 1px 2px),#4A5361;} .ds-card{font-family:Helvetica,Arial,sans-serif;position:relative;display:block;width:230px;padding:6px 6px 10px;border:0;border-radius:2px;background:#FBFAF6;box-shadow:0 2px 4px rgba(0,0,0,.65),inset 0 1px 0 #FFF;text-align:left;cursor:pointer;} .ds-card:active::after{content:'';position:absolute;inset:0;background:rgba(255,74,61,.25);} .ds-card:focus-visible{outline:2px solid #FF4A3D;outline-offset:2px;} .ds-pic{position:relative;display:block;aspect-ratio:16/9;background:#2B303B;box-shadow:inset 0 0 0 1px rgba(0,0,0,.45);} .ds-badge{position:absolute;right:6px;bottom:6px;height:19px;line-height:19px;padding:0 4px;border-radius:3px;background:rgba(0,0,0,.8);color:#FFF;font-size:12px;font-weight:700;} .ds-prog{position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#FF4A3D 40%,rgba(0,0,0,.6) 40%);} .ds-t{display:block;margin:6px 1px 2px;font-size:14px;font-weight:700;color:#23272D;} .ds-m{display:block;margin:0 1px;font-size:12px;line-height:16px;color:#6C6F75;}"
+    },
+    {
+      "name": "Section Heading",
+      "kind": "custom",
+      "refersTo": "section-heading",
+      "description": "Shelf title over a stitched seam.",
+      "html": "<div class=\"ds-head\"><span>Continue Watching</span></div>",
+      "css": ".ds-head{font-family:Helvetica,Arial,sans-serif;box-sizing:border-box;height:54px;padding:14px 20px 0;background:repeating-linear-gradient(90deg,rgba(0,0,0,.06) 0 1px,rgba(255,255,255,.06) 1px 2px),repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 1px,rgba(0,0,0,.06) 1px 2px),#4A5361;font-size:19px;font-weight:700;color:#F1F4F7;text-shadow:0 -1px 0 rgba(0,0,0,.75);} .ds-head span{display:block;height:31px;background:repeating-linear-gradient(90deg,rgba(255,115,97,.8) 0 7px,transparent 7px 11px) 0 100%/100% 1.5px no-repeat;}"
+    },
+    {
+      "name": "Player Slider",
+      "kind": "input",
+      "refersTo": "tab-bar",
+      "description": "Groove and metal knob in the player bar.",
+      "html": "<div class=\"ds-play\"><span>1:24</span><input class=\"ds-range\" type=\"range\" value=\"40\" aria-label=\"Position\"><span>3:30</span></div>",
+      "css": ".ds-play{font-family:Helvetica,Arial,sans-serif;display:flex;align-items:center;gap:12px;height:49px;padding:0 14px;box-sizing:border-box;background:linear-gradient(#565C66,#272B31) 0 0/100% 24px no-repeat,#0C0E11;color:#FFF;font-size:13px;} .ds-play span:first-child{font-weight:700;} .ds-range{flex:1;-webkit-appearance:none;appearance:none;height:10px;border-radius:5px;border:1px solid rgba(0,0,0,.7);box-sizing:border-box;background:linear-gradient(#8E1008,#E23B30,#F9948B) 0 0/40% 100% no-repeat,linear-gradient(#14161A,#4A4F57,#7B818B);} .ds-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle,#D5D9DE 0 6px,transparent 6px),linear-gradient(#FFF,#A9B0BA);box-shadow:0 2px 3px rgba(0,0,0,.8);} .ds-range:focus-visible{outline:2px solid #FF4A3D;outline-offset:2px;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Lost Apple App",
+    "overview": "FiveTube should pass for an app Apple shipped with iOS 5 and later forgot. The first test of any screen is whether it would look out of place beside the system's own apps on the same iPad. Structure, controls and behavior are stock UIKit: a tab bar, navigation bars, grouped settings, popovers, action sheets. The app's own character goes only into the surfaces that iOS 5 lets an app dress.\n\nThose surfaces are physical but restrained. Videos are photo prints lying on woven slate fabric, texts lie on a warm paper sheet, the player sits in a dark bezel, and buttons are glossy steel keys. Light always comes from above: highlights sit on top edges, shadows fall straight down. One red, lit like a lamp, says what is selected, switched on or live.\n\nThe materials also have to be cheap. Each is drawn once in code, cached, and copied as a finished opaque picture while scrolling, because the iPad 1 has one core and 256 MB of memory.\n\nThe system rejects flat iOS 7+ style (thin type, borderless text buttons, flat fills, translucent blur), the modern YouTube look (rounded thumbnails, pill chips, a flat dark feed, Shorts-style layouts) and brushed aluminium.",
+    "keyCharacteristics": [
+      "Stock iOS 5 structure and controls, textured through the appearance API.",
+      "Five materials: fabric, print, paper, glossy metal, dark bezel.",
+      "Light from above on every surface; text is pressed into what it lies on.",
+      "One red accent, used for state rather than decoration.",
+      "Surfaces are drawn once and cached, never composed during scrolling."
+    ],
+    "rules": [
+      {
+        "name": "The Lamp Rule",
+        "body": "Red means selected, switched on, live or watched. The seam under section headings is the only decorative red.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Reds Rule",
+        "body": "Signal Red belongs on dark surfaces. Red text on paper is always Oxide Red.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pressed Text Rule",
+        "body": "Text on fabric, silver or a key has a hard 1-point shadow with no blur. Dark text gets white at 70% below it. Light text gets black above it, at 75% on fabric and 50% on red keys. Text on print and paper has none, because it is ink.",
+        "section": "typography"
+      },
+      {
+        "name": "The 44-Point Rule",
+        "body": "A key is drawn 38 high but takes touches over 44. Bare icons in the player are 44×44 or larger: play is 72, the ten-second skips are 60.",
+        "section": "layout"
+      },
+      {
+        "name": "The Baked Shadow Rule",
+        "body": "Shadows, rounded corners and gradients are drawn once into an opaque picture and reused. No live `CALayer` shadow, corner mask or transparent layer in the feed grid or the related list.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Fabric Underneath Rule",
+        "body": "The page's view carries the fabric and the table over it is clear. A table with a pattern color is repainted in full on every frame of scrolling in iOS 5.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** reach for the stock UIKit control first, and texture it through the appearance API if it needs the app's look.",
+      "**Do** take colors from `FTTheme` and surfaces from `FTSkin`.",
+      "**Do** put video cards on Photo Print (#FBFAF6) and longer text on Sheet Paper (#F4F1E9).",
+      "**Do** light everything from above: highlight on the top edge, shadow straight down.",
+      "**Do** draw a new surface once, cache it, and keep it opaque if it scrolls.",
+      "**Do** change the label as well as the color when a key switches on.",
+      "**Do** keep touch areas at 44×44 or more, even when the key drawn is smaller.",
+      "**Do** give every icon-only control a VoiceOver label.",
+      "**Do** say in one plain sentence what is empty or went wrong, with \"Try Again\" where trying again can help."
+    ],
+    "donts": [
+      "**Don't** use flat iOS 7+ style: thin type, borderless text buttons, flat fills or translucent blur.",
+      "**Don't** borrow the modern YouTube look: rounded thumbnails, pill chips, a flat dark feed or Shorts-style layouts.",
+      "**Don't** use brushed aluminium. The bars are smooth silver.",
+      "**Don't** set red text on paper in Signal Red (#FF4A3D); use Oxide Red (#B3170D).",
+      "**Don't** use red for an ordinary action. A key is red only when it is on.",
+      "**Don't** add live shadows, corner masks or transparent layers to the feed grid or the related list.",
+      "**Don't** set the fabric as a table's own background.",
+      "**Don't** restyle the inside of popovers, action sheets or the settings table.",
+      "**Don't** add custom transitions or decorative motion."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "b525bb83b66ce585ce966d3a178c98ed05cb989280d1e741440a81b8f0d80467"
+  }
+}
