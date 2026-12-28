@@ -43,6 +43,8 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 
 @interface FTStream : NSObject
 @property (nonatomic, copy) NSString *hls, *title, *author, *channelId;
+@property (nonatomic, copy) NSString *file;        // one MP4 instead of hls: videos that need the account
+@property (nonatomic) int fileHeight;
 @property (nonatomic) double length;
 @property (nonatomic) BOOL live;
 @property (nonatomic, strong) NSArray *captions;   // {name, url}

@@ -7,12 +7,13 @@ A YouTube client for the first iPad (iOS 5, armv7). Written in Objective‑C for
 - Home, topics to explore (music, gaming, news, sports), search with suggestions, channels.
 - Playback: choice of quality (H.264, up to 720p at 30 frames per second), subtitles, seeking, full screen, resuming where you stopped, related videos, optional audio with the screen off.
 - Sign-in with a code, as in SmartTube: you never type your password on the iPad. With an account the app loads your own home feed, subscriptions and history, and ratings work.
+- Age-restricted videos play in 360p when you are signed in. The first one takes about half a minute to open, and so does the first one after YouTube updates its player; the others open in a few seconds.
 - Without an account, history, subscriptions and saved videos are kept on the iPad.
 - English and Russian, chosen by the language of the iPad.
 
 ## Status
 
-Checked in the simulator of a modern iOS: feeds, search, channels, playback, live streams, subtitles, full screen, rotation. On an iPad 1 with iOS 5.1.1 the app launches and the home feed scrolls at about 60 frames per second. Signing in to a real account has not been tested yet.
+Checked in the simulator of a modern iOS: feeds, search, channels, playback, live streams, subtitles, full screen, rotation. On an iPad 1 with iOS 5.1.1 the app launches and the home feed scrolls at about 60 frames per second, signing in works, and normal and age-restricted videos play and seek. Sound and background audio have not been checked on the iPad yet.
 
 ## Installation
 
@@ -56,14 +57,16 @@ GitHub Actions builds every push to `main`. To publish the packages in Releases,
 
 - `FTAPI`, `FTAuth`, `FTModels`: requests to YouTube, sign-in, parsing of the answers.
 - `FTProxy`: a local server that keeps only the streams the A4 can handle in the playlist and passes them to the system player.
+- `FTSolver`, `solver.c`, `Resources/solver.js`: addresses of age-restricted videos. YouTube gives them only to signed-in clients, and they open after the code of its own web player has recalculated two values. The app downloads that code from YouTube, keeps the few functions it needs and runs them in QuickJS (`Vendor/quickjs`).
 - `FTPlayerView`, `FTWatchVC`: the player and the watch page.
 - `FTSkin`, `FTUI`, `FTFeedVC`, `main`: textures, cards, pages, tabs. Bars, tabs, search, popovers and settings are standard UIKit elements, textured with the appearance API of iOS 5. The layout follows the iPad Human Interface Guidelines of 2010 and the iOS HIG of 2011.
 
 ## What is missing
 
+- Age-restricted videos above 360p: YouTube gives them as separate picture and sound, which iOS 5 cannot join by itself.
 - SponsorBlock: its server does not accept the ciphers available in iOS 5.
 - VP9, AV1, 1080p: the A4 processor cannot decode them.
 
 ## Credits
 
-The requests and the sign-in were studied from [SmartTube](https://github.com/yuliskov/SmartTube) (MIT license, text in `LICENSE-SmartTube.txt`). FiveTube is not affiliated with YouTube or Google.
+The requests and the sign-in were studied from [SmartTube](https://github.com/yuliskov/SmartTube) (MIT license, text in `LICENSE-SmartTube.txt`). The code that solves the addresses of age-restricted videos is based on [yt-dlp EJS](https://github.com/yt-dlp/ejs) (Unlicense) with the parsers [meriyah](https://github.com/meriyah/meriyah) (ISC) and [astring](https://github.com/davidbonnet/astring) (MIT), whose licenses are at the top of `Resources/parser.js`, and runs in [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (MIT, text in `Vendor/quickjs/LICENSE`). FiveTube is not affiliated with YouTube or Google.

@@ -8,6 +8,8 @@
 + (FTProxy *)shared;
 // Loads the YouTube master playlist. `heights` lists the qualities the iPad can play. Main queue.
 - (void)open:(NSString *)master completion:(void (^)(NSArray *heights, NSError *error))block;
+// The same for a single MP4 file with H.264 and AAC.
+- (void)openFile:(NSString *)address height:(int)height;
 // maxHeight 0 = automatic choice among all of them.
 - (NSURL *)urlForHeight:(int)height;
 - (void)ensureRunning;

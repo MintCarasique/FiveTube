@@ -198,6 +198,11 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     [_spinner startAnimating];
 }
 
+- (void)waitingFor:(NSString *)reason {
+    [self waiting];
+    _error.text = reason;
+}
+
 - (void)fail:(NSString *)message {
     [self stop];
     [_spinner stopAnimating];

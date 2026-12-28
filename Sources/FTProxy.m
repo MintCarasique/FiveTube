@@ -32,6 +32,7 @@
 @public
     int fd;
     BOOL done, started, failed;
+    long long sent;                  // of the body
     NSString *type;
 }
 @end
@@ -59,6 +60,11 @@ static BOOL FTWriteString(int fd, NSString *s) {
     NSHTTPURLResponse *r = (NSHTTPURLResponse *)response;
     NSInteger status = [r statusCode];
     if (status >= 400) { failed = YES; done = YES; [c cancel]; NSLog(@"FiveTube: segment %d", (int)status); return; }
+    if (started) {
+        // Going on after a lost connection: the player already has the headers.
+        if (status != 206) { failed = YES; done = YES; [c cancel]; }
+        return;
+    }
     NSMutableString *h = [NSMutableString stringWithFormat:@"HTTP/1.1 %d %@\r\nContent-Type: %@\r\nConnection: close\r\nAccept-Ranges: bytes\r\n",
                           (int)status, status == 206 ? @"Partial Content" : @"OK", type];
     if ([r expectedContentLength] >= 0) [h appendFormat:@"Content-Length: %lld\r\n", [r expectedContentLength]];
@@ -71,6 +77,7 @@ static BOOL FTWriteString(int fd, NSString *s) {
 - (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)data {
     // The player closed the connection: stop downloading.
     if (!done && !FTWrite(fd, [data bytes], [data length])) { done = YES; [c cancel]; }
+    sent += [data length];
 }
 - (void)connectionDidFinishLoading:(NSURLConnection *)c { done = YES; }
 - (void)connection:(NSURLConnection *)c didFailWithError:(NSError *)e { failed = YES; done = YES; }
@@ -83,6 +90,7 @@ static BOOL FTWriteString(int fd, NSString *s) {
     NSArray *_variants;             // FTVariant, one per quality
     NSMutableDictionary *_playlists;
     NSMutableDictionary *_audioNames;
+    NSString *_file;                // set instead of the playlists
 }
 @end
 
@@ -172,7 +180,7 @@ static BOOL FTWriteString(int fd, NSString *s) {
 }
 
 - (void)route:(NSString *)path head:(BOOL)head range:(NSString *)range fd:(int)fd {
-    // /token/master-360.m3u8, /token/p/NAME.m3u8, /token/s/NAME/SEQUENCE.ts
+    // /token/master-360.m3u8, /token/p/NAME.m3u8, /token/s/NAME/SEQUENCE.ts, /token/file-360-RANDOM.mp4
     NSArray *p = [path componentsSeparatedByString:@"/"];
     NSString *kind = [p count] > 2 ? [p objectAtIndex:2] : @"";
     if ([p count] < 3 || ![[p objectAtIndex:1] isEqualToString:_token]) { [self fail:404 fd:fd]; return; }
@@ -193,6 +201,10 @@ static BOOL FTWriteString(int fd, NSString *s) {
         }
         if (!url) { [self fail:404 fd:fd]; return; }
         [self pipe:url type:[ext isEqualToString:@"aac"] ? @"audio/aac" : @"video/MP2T" range:range fd:fd];
+    } else if ([kind hasPrefix:@"file-"]) {
+        NSString *file;
+        @synchronized(self) { file = _file; }
+        if (file) [self pipe:file type:@"video/mp4" range:range ?: @"bytes=0-" fd:fd]; else [self fail:404 fd:fd];
     } else {
         [self fail:404 fd:fd];
     }
@@ -209,7 +221,12 @@ static BOOL FTWriteString(int fd, NSString *s) {
 }
 
 - (void)pipe:(NSString *)url type:(NSString *)type range:(NSString *)range fd:(int)fd {
+    long long sent = 0;
+    // "bytes=FROM-" and "bytes=FROM-TO" can go on from the middle.
+    NSArray *bounds = [range hasPrefix:@"bytes="] ? [[range substringFromIndex:6] componentsSeparatedByString:@"-"] : nil;
+    BOOL resumable = [bounds count] == 2 && [[bounds objectAtIndex:0] length];
     for (int attempt = 0; attempt < 3; attempt++) @autoreleasepool {
+        if (sent) range = [NSString stringWithFormat:@"bytes=%lld-%@", [[bounds objectAtIndex:0] longLongValue] + sent, [bounds objectAtIndex:1]];
         NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
         [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
         [r setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
@@ -217,16 +234,19 @@ static BOOL FTWriteString(int fd, NSString *s) {
         FTPipe *pipe = [[FTPipe alloc] init];
         pipe->fd = fd;
         pipe->type = type;
+        pipe->started = sent > 0;
         NSURLConnection *c = [[NSURLConnection alloc] initWithRequest:r delegate:pipe startImmediately:NO];
         [c scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
         [c start];
         while (!pipe->done) @autoreleasepool {
             [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:5]];
         }
-        if (!pipe->failed || pipe->started) return;   // finished, or too late to start over
+        if (!pipe->failed || (pipe->started && !resumable)) return;   // finished, or too late to start over
+        if (pipe->sent) attempt = 0;
+        sent += pipe->sent;
         [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
     }
-    [self fail:502 fd:fd];
+    if (!sent) [self fail:502 fd:fd];
 }
 
 #pragma mark Playlists
@@ -256,8 +276,15 @@ static NSDictionary *FTAttributes(NSString *line) {
 
 - (NSURL *)urlForHeight:(int)height {
     [self ensureRunning];
+    @synchronized(self) {
+        if (_file) return [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/%@/file-%d-%@.mp4", _port, _token, height, FTRandomHex(4)]];
+    }
     // The changing tail keeps the system player from reusing the playlist of another video.
     return [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/%@/master-%d-%@.m3u8", _port, _token, height, FTRandomHex(4)]];
+}
+
+- (void)openFile:(NSString *)address height:(int)height {
+    @synchronized(self) { _file = [address copy]; _variants = nil; _playlists = nil; _audioNames = nil; }
 }
 
 - (void)open:(NSString *)master completion:(void (^)(NSArray *, NSError *))block {
@@ -319,7 +346,7 @@ static NSDictionary *FTAttributes(NSString *line) {
         }
         v->url = [NSString stringWithFormat:@"%@v%@", session, h];
     }
-    @synchronized(self) { _variants = variants; _playlists = playlists; _audioNames = names; }
+    @synchronized(self) { _file = nil; _variants = variants; _playlists = playlists; _audioNames = names; }
     return heights;
 }
 

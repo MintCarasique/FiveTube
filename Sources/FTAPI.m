@@ -2,6 +2,7 @@
 #import "FTAuth.h"
 #import "FTCore.h"
 #import "FTNet.h"
+#import "FTSolver.h"
 
 NSString *const FTUserAgentTV = @"Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2; Fire OS 6.0) Cobalt/22.lts.3.306369-gold (unlike Gecko) v8/8.8.278.8-jit gles Starboard/13, Amazon_ATV_mediatek8695_2019/NS6294 (Amazon, AFTMM, Wireless) com.amazon.firetv.youtube/22.3.r2.v66.0";
 NSString *const FTUserAgentPlayer = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
@@ -65,12 +66,16 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
 
 // TV client request, signed when the user is signed in. Retries once when the token was refused.
 + (void)tv:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(id json, NSError *error))block {
+    [self tv:endpoint client:FTClientTV body:body mask:mask completion:block];
+}
+
++ (void)tv:(NSString *)endpoint client:(FTClient)client body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(id json, NSError *error))block {
     [[FTAuth shared] withHeader:^(NSString *header) {
-        [self post:endpoint client:FTClientTV body:body mask:mask auth:header visitor:nil completion:^(id j, NSInteger status, NSError *e) {
+        [self post:endpoint client:client body:body mask:mask auth:header visitor:nil completion:^(id j, NSInteger status, NSError *e) {
             if (status != 401 || !header) { block(j, e); return; }
             [[FTAuth shared] invalidateHeader];
             [[FTAuth shared] withHeader:^(NSString *fresh) {
-                [self post:endpoint client:FTClientTV body:body mask:mask auth:fresh visitor:nil completion:^(id j2, NSInteger s2, NSError *e2) { block(j2, e2); }];
+                [self post:endpoint client:client body:body mask:mask auth:fresh visitor:nil completion:^(id j2, NSInteger s2, NSError *e2) { block(j2, e2); }];
             }];
         }];
     }];
@@ -137,27 +142,88 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     return [NSDictionary dictionaryWithObjectsAndKeys:videoId, @"videoId", (id)kCFBooleanTrue, @"contentCheckOk", (id)kCFBooleanTrue, @"racyCheckOk", nil];
 }
 
-+ (void)stream:(NSString *)videoId completion:(void (^)(FTStream *, NSError *))block {
++ (FTStream *)streamWithJSON:(id)j {
+    FTStream *s = [[FTStream alloc] init];
+    s.hls = FTGetString(j, @"streamingData.hlsManifestUrl");
+    s.title = FTGetString(j, @"videoDetails.title");
+    s.author = FTGetString(j, @"videoDetails.author");
+    s.channelId = FTGetString(j, @"videoDetails.channelId");
+    s.length = [FTGetString(j, @"videoDetails.lengthSeconds") doubleValue];
+    s.live = [FTGet(j, @"videoDetails.isLive") boolValue];
+    NSMutableArray *caps = [NSMutableArray array];
+    id tracks = FTGet(j, @"captions.playerCaptionsTracklistRenderer.captionTracks");
+    if ([tracks isKindOfClass:[NSArray class]]) for (id t in tracks) {
+        NSString *url = FTGetString(t, @"baseUrl"), *name = FTText(FTGet(t, @"name")) ?: FTGetString(t, @"languageCode");
+        if (url && name) [caps addObject:[NSDictionary dictionaryWithObjectsAndKeys:url, @"url", name, @"name", nil]];
+    }
+    s.captions = caps;
+    return s;
+}
+
+static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilityStatus.reason") ?: FTStr(@"This video has no stream that plays on iOS 5.")); }
+
++ (void)stream:(NSString *)videoId preparing:(dispatch_block_t)preparing completion:(void (^)(FTStream *, NSError *))block {
     [self visitor:^(NSString *visitor) {
         [self post:@"player" client:FTClientPlayer body:[self playerBody:videoId] mask:@"playabilityStatus(status,reason),streamingData.hlsManifestUrl,videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
               auth:nil visitor:visitor completion:^(id j, NSInteger status, NSError *e) {
-            FTStream *s = [[FTStream alloc] init];
-            s.hls = FTGetString(j, @"streamingData.hlsManifestUrl");
-            s.title = FTGetString(j, @"videoDetails.title");
-            s.author = FTGetString(j, @"videoDetails.author");
-            s.channelId = FTGetString(j, @"videoDetails.channelId");
-            s.length = [FTGetString(j, @"videoDetails.lengthSeconds") doubleValue];
-            s.live = [FTGet(j, @"videoDetails.isLive") boolValue];
-            NSMutableArray *caps = [NSMutableArray array];
-            id tracks = FTGet(j, @"captions.playerCaptionsTracklistRenderer.captionTracks");
-            if ([tracks isKindOfClass:[NSArray class]]) for (id t in tracks) {
-                NSString *url = FTGetString(t, @"baseUrl"), *name = FTText(FTGet(t, @"name")) ?: FTGetString(t, @"languageCode");
-                if (url && name) [caps addObject:[NSDictionary dictionaryWithObjectsAndKeys:url, @"url", name, @"name", nil]];
+            FTStream *s = j ? [self streamWithJSON:j] : nil;
+            if (s && !s.hls && [FTAuth shared].signedIn && [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"LOGIN_REQUIRED"]) {
+                // Age-restricted and private videos. This client cannot sign in, so ask as a TV.
+                [self accountStream:videoId newer:NO preparing:preparing completion:block];
+                return;
             }
-            s.captions = caps;
-            if (j && !s.hls) e = FTError(FTGetString(j, @"playabilityStatus.reason") ?: FTStr(@"This video has no stream that plays on iOS 5."));
-            FTMain(^{ block(s.hls ? s : nil, e); });
+            FTMain(^{ block(s.hls ? s : nil, s ? FTNoStream(j) : e); });
         }];
+    }];
+}
+
+// With the account YouTube gives plain files, whose addresses FTSolver has to complete.
+// A refusal can mean that the player we have is too old: then it is replaced once.
++ (void)accountStream:(NSString *)videoId newer:(BOOL)newer preparing:(dispatch_block_t)preparing completion:(void (^)(FTStream *, NSError *))block {
+    [[FTSolver shared] ready:newer preparing:^{ FTMain(preparing); } completion:^(NSNumber *timestamp) {
+        if (!timestamp) { FTMain(^{ block(nil, FTError(FTStr(@"YouTube does not give this video to the iPad now. Try again later."))); }); return; }
+        NSMutableDictionary *body = [NSMutableDictionary dictionaryWithDictionary:[self playerBody:videoId]];
+        [body setObject:[NSDictionary dictionaryWithObject:[NSDictionary dictionaryWithObjectsAndKeys:timestamp, @"signatureTimestamp", @"HTML5_PREF_WANTS", @"html5Preference", nil]
+                                                    forKey:@"contentPlaybackContext"] forKey:@"playbackContext"];
+        [self tv:@"player" client:FTClientTVOld body:body
+            mask:@"playabilityStatus(status,reason),streamingData(hlsManifestUrl,formats(itag,url,signatureCipher,height)),videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
+      completion:^(id j, NSError *e) {
+            if (!j) { FTMain(^{ block(nil, e); }); return; }
+            FTStream *s = [self streamWithJSON:j];
+            if (s.hls) { FTMain(^{ block(s, nil); }); return; }
+            // Format 18 is H.264 with sound, 360 lines.
+            id format = nil, formats = FTGet(j, @"streamingData.formats");
+            if ([formats isKindOfClass:[NSArray class]]) for (id f in formats) if ([FTGetString(f, @"itag") intValue] == 18) format = f;
+            BOOL playable = [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"OK"];
+            s.file = format ? [[FTSolver shared] addressOf:format] : nil;
+            s.fileHeight = [FTGetString(format, @"height") intValue] ?: 360;
+            [self check:s.file until:[NSDate timeIntervalSinceReferenceDate] + 10 completion:^(BOOL opens) {
+                if (opens) { FTMain(^{ block(s, nil); }); return; }
+                // A refusal that needs the user (age, payment) is final.
+                BOOL login = [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"LOGIN_REQUIRED"];
+                if (!newer && !login) {
+                    [self accountStream:videoId newer:YES preparing:preparing completion:^(FTStream *s2, NSError *e2) { block(s2, s2 || playable ? e2 : FTNoStream(j)); }];
+                    return;
+                }
+                FTMain(^{ block(nil, FTNoStream(j)); });
+            }];
+        }];
+    }];
+}
+
+// YouTube keeps some videos closed for the first seconds, the time its advertising would take. Waits for that.
++ (void)check:(NSString *)url until:(NSTimeInterval)deadline completion:(void (^)(BOOL opens))block {
+    if (!url) { block(NO); return; }
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
+    [r setValue:@"bytes=0-1" forHTTPHeaderField:@"Range"];
+    [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
+        if (status == 403 && !e && [NSDate timeIntervalSinceReferenceDate] < deadline) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{ [self check:url until:deadline completion:block]; });
+            return;
+        }
+        // A failed connection is not a refusal: the player reports it itself.
+        block(e || status < 400);
     }];
 }
 

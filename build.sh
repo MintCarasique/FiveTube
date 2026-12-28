@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 VERSION=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
 TOOLCHAIN=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain
 FLAGS=(-fobjc-arc -Os -g0 -Wall -Wno-deprecated-declarations -Wno-objc-missing-super-calls -fno-modules)
+# QuickJS is not ours: its warnings are left alone.
+CFLAGS=(-O2 -g0 -w -D_GNU_SOURCE)
 
 python3 toolchain/strings.py Sources Resources
 texts() {
@@ -17,11 +19,15 @@ texts() {
 
 if [ "${1:-}" = sim ]; then
     APP=build/sim/FiveTube.app
-    rm -rf "$APP"; mkdir -p "$APP"
-    clang -target arm64-apple-ios15.0-simulator -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" "${FLAGS[@]}" Sources/*.m \
+    rm -rf build/sim; mkdir -p "$APP" build/sim/obj
+    for f in Vendor/quickjs/*.c; do
+        clang -target arm64-apple-ios15.0-simulator -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" "${CFLAGS[@]}" -c "$f" -o "build/sim/obj/$(basename "$f" .c).o" &
+    done
+    wait
+    clang -target arm64-apple-ios15.0-simulator -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" "${FLAGS[@]}" -IVendor/quickjs Sources/*.m Sources/*.c build/sim/obj/*.o \
         -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -framework AVFoundation \
         -framework CoreMedia -framework MediaPlayer -framework Security -Xlinker -platform_version -Xlinker ios-simulator -Xlinker 15.0 -Xlinker 14.0 -o "$APP/FiveTube"
-    cp Resources/*.png Resources/certs/*.cer "$APP/"
+    cp Resources/*.png Resources/*.js Resources/certs/*.cer "$APP/"; cp Vendor/quickjs/LICENSE "$APP/LICENSE-QuickJS.txt"
     texts
     sed -e 's/iPhoneOS</iPhoneSimulator</' -e 's/<string>5.0</<string>15.0</' -e 's/<string>armv7</<string>arm64</' Resources/Info.plist > "$APP/Info.plist"
     codesign -f -s - "$APP"
@@ -33,8 +39,12 @@ rm -rf build/obj build/Payload build/stubs; mkdir -p build/obj build/stubs "$APP
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 # -Wunguarded-availability turns every call that iOS 5 does not have into an error.
 JOBS=()
-for f in Sources/*.m; do
-    clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${FLAGS[@]}" -Wunguarded-availability -Werror -ferror-limit=0 -c "$f" -o "build/obj/$(basename "$f" .m).o" &
+for f in Sources/*.m Sources/*.c; do
+    clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${FLAGS[@]}" -IVendor/quickjs -Wunguarded-availability -Werror -ferror-limit=0 -c "$f" -o "build/obj/$(basename "${f%.*}").o" &
+    JOBS+=($!)
+done
+for f in Vendor/quickjs/*.c; do
+    clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${CFLAGS[@]}" -c "$f" -o "build/obj/$(basename "$f" .c).o" &
     JOBS+=($!)
 done
 for j in "${JOBS[@]}"; do wait "$j"; done
@@ -67,7 +77,7 @@ ld -arch armv7 -platform_version ios 5.0 6.0 -e start -undefined dynamic_lookup 
 python3 toolchain/thumb.py "$APP/FiveTube"
 strip -x "$APP/FiveTube"
 
-cp Resources/*.png Resources/certs/*.cer "$APP/"
+cp Resources/*.png Resources/*.js Resources/certs/*.cer "$APP/"; cp Vendor/quickjs/LICENSE "$APP/LICENSE-QuickJS.txt"
 texts
 plutil -convert binary1 -o "$APP/Info.plist" Resources/Info.plist
 printf 'APPL????' > "$APP/PkgInfo"

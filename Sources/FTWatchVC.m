@@ -234,7 +234,9 @@
 - (void)loadStreamAt:(double)position {
     NSUInteger request = _request;
     [_player waiting];
-    [FTAPI stream:_item.itemId completion:^(FTStream *stream, NSError *e) {
+    [FTAPI stream:_item.itemId preparing:^{
+        if (request == self->_request) [self->_player waitingFor:FTStr(@"Preparing videos that need your account. This takes about half a minute and is repeated only when YouTube updates its player.")];
+    } completion:^(FTStream *stream, NSError *e) {
         if (request != self->_request) return;
         if (!stream) { [self->_player fail:[e localizedDescription]]; return; }
         self->_stream = stream;
@@ -242,7 +244,7 @@
         self->_player.live = stream.live;
         self->_player.hasCaptions = [stream.captions count] > 0;
         [self showInfo];
-        [[FTProxy shared] open:stream.hls completion:^(NSArray *heights, NSError *e2) {
+        void (^opened)(NSArray *, NSError *) = ^(NSArray *heights, NSError *e2) {
             if (request != self->_request) return;
             if (!heights) { [self->_player fail:[e2 localizedDescription]]; return; }
             self->_heights = heights;
@@ -256,7 +258,13 @@
             [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:stream.live ? 0 : position];
             [UIApplication sharedApplication].idleTimerDisabled = YES;
             [self nowPlaying];
-        }];
+        };
+        if (stream.file) {
+            [[FTProxy shared] openFile:stream.file height:stream.fileHeight];
+            opened([NSArray arrayWithObject:[NSNumber numberWithInt:stream.fileHeight]], nil);
+        } else {
+            [[FTProxy shared] open:stream.hls completion:opened];
+        }
     }];
     // Progress goes to the local history every 15 seconds, so a crash loses little.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(heartbeat) object:nil];

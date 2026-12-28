@@ -23,6 +23,7 @@
 @property (nonatomic, readonly) UIView *qualityButton, *captionsButton;
 - (void)load:(NSURL *)url at:(double)seconds;
 - (void)waiting;                                   // spinner while the address is being found
+- (void)waitingFor:(NSString *)reason;             // the same with a line of text
 - (void)fail:(NSString *)message;
 - (void)play;
 - (void)pause;

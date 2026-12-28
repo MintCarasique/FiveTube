@@ -69,3 +69,5 @@
 "Off" = "Выключены";
 "Search, channels and playback work without signing in; history and subscriptions are then kept on this iPad. You never type your password here: you confirm a code on your phone or computer. Your Google account will list the access as “YouTube on TV”, and you can revoke it there." = "Без входа работают поиск, каналы и просмотр, а история и подписки хранятся на этом iPad. Пароль здесь вводить не нужно: вы подтвердите код на телефоне или компьютере. В аккаунте Google доступ будет назван «YouTube on TV», отозвать его можно там же.";
 "Sign-in failed: %@" = "Ошибка входа: %@";
+"Preparing videos that need your account. This takes about half a minute and is repeated only when YouTube updates its player." = "Готовим видео, для которых нужен аккаунт. Это займёт около полуминуты и повторится, только когда YouTube обновит свой плеер.";
+"YouTube does not give this video to the iPad now. Try again later." = "Сейчас YouTube не отдаёт это видео на iPad. Попробуйте позже.";
