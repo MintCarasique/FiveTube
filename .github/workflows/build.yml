@@ -1,0 +1,74 @@
+# Builds the app on every push. A tag such as v1.0 also publishes the packages in Releases.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version of the app
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Resources/Info.plist"
+            exit 1
+          fi
+      - name: Build
+        run: |
+          xcodebuild -version
+          ./build.sh
+      - name: Check the package
+        run: |
+          mkdir check
+          unzip -q build/FiveTube.ipa -d check
+          app=check/Payload/FiveTube.app
+          lipo "$app/FiveTube" -verify_arch armv7
+          otool -l "$app/FiveTube" | grep -q LC_CODE_SIGNATURE
+          plutil -lint "$app/Info.plist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FiveTube
+          path: |
+            build/FiveTube.ipa
+            build/FiveTube.deb
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the packages
+        run: gh run download "$GITHUB_RUN_ID" --name FiveTube
+      - name: Publish the release
+        run: |
+          cat > notes.md <<'NOTES'
+          Для iPad первого поколения с iOS 5 и jailbreak.
+
+          - **FiveTube.ipa**: нужен AppSync для iOS 5, ставится по USB.
+          - **FiveTube.deb**: AppSync не нужен, ставится на iPad командой `dpkg -i FiveTube.deb` от имени root или через iFile.
+
+          Контрольные суммы SHA-256:
+
+          NOTES
+          sha256sum FiveTube.ipa FiveTube.deb | sed 's/^/    /' >> notes.md
+          gh release create "$GITHUB_REF_NAME" FiveTube.ipa FiveTube.deb --verify-tag --title "FiveTube ${GITHUB_REF_NAME#v}" --notes-file notes.md
