@@ -28,22 +28,9 @@ If the icon does not appear, restart SpringBoard:
 
 You can also open the file in iFile, which offers to install it.
 
-**With the .ipa.** Install AppSync for iOS 5 from Cydia, then add `FiveTube.ipa` with any installer that works with your system.
+**With the .ipa.** Install AppSync for iOS 5 from Cydia, then add `FiveTube.ipa` with any installer that works with your system. On a Mac you can try [Sideport](https://github.com/MintCarasique/Sideport), a small app that installs .ipa files over USB; it has not been tested with a real device yet.
 
 Check the date and time on the iPad: secure connections fail when the clock is wrong.
-
-## IPA Installer: installing an .ipa over USB from a Mac
-
-A small utility in the `installer` folder. It needs no third-party libraries and works through the system's MobileDevice framework. Its interface is in Russian.
-
-    installer/build.sh        # installer/build/IPA Installer.app
-    installer/build.sh test   # checks the protocol against a fake device
-
-Open the app, connect the iPad with a cable, drop the .ipa on the window and click «Установить» (Install). The same from a terminal:
-
-    "installer/build/IPA Installer.app/Contents/MacOS/ipa-install" build/FiveTube.ipa
-
-The utility does not change the signature: unsigned .ipa files need a jailbreak and AppSync. It has not been tested with a real device yet. Archives over 4 GB are not supported.
 
 ## Building
 
