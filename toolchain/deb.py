@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Packs an .app into a .deb for a jailbroken iPad. usage: deb.py App.app out.deb version"""
+"""Packs an .app into a .deb for a jailbroken iPad. usage: deb.py App.app out.deb version icons
+
+Files in the folder `icons` replace those of the same name in the app."""
 import io, os, sys, tarfile, time
 
-app, out, version = sys.argv[1:4]
+app, out, version, icons = sys.argv[1:5]
 name = os.path.basename(app)
 
 
@@ -33,6 +35,8 @@ def data(t):
         add(t, base + '/')
         for f in sorted(files):
             p = os.path.join(root, f)
+            if rel == '.' and os.path.exists(os.path.join(icons, f)):
+                p = os.path.join(icons, f)
             add(t, base + '/' + f, open(p, 'rb').read(), 0o755 if os.access(p, os.X_OK) else 0o644)
 
 

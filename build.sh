@@ -64,5 +64,5 @@ printf 'APPL????' > "$APP/PkgInfo"
 python3 toolchain/sign.py "$APP/FiveTube" app.fivetube toolchain/entitlements.plist "$APP/Info.plist"
 rm -f build/FiveTube.ipa
 (cd build && zip -qryX FiveTube.ipa Payload)
-python3 toolchain/deb.py "$APP" build/FiveTube.deb "$VERSION"
+python3 toolchain/deb.py "$APP" build/FiveTube.deb "$VERSION" Resources/deb
 ls -la build/FiveTube.ipa build/FiveTube.deb
