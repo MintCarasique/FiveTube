@@ -31,6 +31,19 @@
 
 Проверьте дату и время на iPad: при неверных часах защищённые соединения не установятся.
 
+## IPA Installer: установка .ipa по USB с Мака
+
+Маленькая утилита в папке `installer`. Сторонних библиотек не требует: работает через системный MobileDevice.
+
+    installer/build.sh        # installer/build/IPA Installer.app
+    installer/build.sh test   # проверка протокола на поддельном устройстве
+
+Откройте программу, подключите iPad кабелем, перетащите .ipa и нажмите «Установить». То же из терминала:
+
+    "installer/build/IPA Installer.app/Contents/MacOS/ipa-install" build/FiveTube.ipa
+
+Подпись утилита не меняет: для неподписанных .ipa нужны jailbreak и AppSync. На настоящем устройстве ещё не проверялась. Архивы больше 4 ГБ не поддерживаются.
+
 ## Сборка
 
 Нужен Mac с Xcode.
