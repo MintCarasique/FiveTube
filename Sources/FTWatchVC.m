@@ -75,9 +75,9 @@
     _channelButton = [FTButton icon:FTIconPerson label:@"" target:self action:@selector(tapChannel)];
     _subscribe = [FTButton icon:FTIconHeart label:@"" target:self action:@selector(tapSubscribe)];
     _like = [FTButton icon:FTIconLike label:nil target:self action:@selector(tapLike)];
-    _like.accessibilityLabel = @"Нравится";
+    _like.accessibilityLabel = FTStr(@"Like");
     _dislike = [FTButton icon:FTIconDislike label:nil target:self action:@selector(tapDislike)];
-    _dislike.accessibilityLabel = @"Не нравится";
+    _dislike.accessibilityLabel = FTStr(@"Dislike");
     _save = [FTButton icon:FTIconBookmark label:@"" target:self action:@selector(tapSave)];
     for (FTButton *b in [self buttons]) { b.filled = YES; [_details addSubview:b]; }
     for (UIView *v in [NSArray arrayWithObjects:_title, _meta, _channel, _text, nil]) [_details addSubview:v];
@@ -178,18 +178,18 @@
     if (_info.date) [meta addObject:_info.date];
     if (_info.subscribers) [meta addObject:_info.subscribers];
     _meta.text = [meta count] ? [meta componentsJoinedByString:@" · "] : _item.meta;
-    _channelButton.label = _info.channel ?: _stream.author ?: _item.byline ?: @"Канал";
+    _channelButton.label = _info.channel ?: _stream.author ?: _item.byline ?: FTStr(@"Channel");
     _channelButton.hidden = !channelId;
     BOOL sub = [[FTStore shared] isSubscribed:channelId] || (signedIn && _info.subscribed);
     _subscribe.hidden = !channelId;
     _subscribe.on = sub;
-    _subscribe.label = sub ? @"Вы подписаны" : @"Подписаться";
+    _subscribe.label = sub ? FTStr(@"Subscribed") : FTStr(@"Subscribe");
     _like.hidden = _dislike.hidden = !signedIn;
     _like.on = [_info.likeStatus isEqualToString:@"LIKE"];
     _dislike.on = [_info.likeStatus isEqualToString:@"DISLIKE"];
     BOOL saved = [[FTStore shared] isSaved:_item.itemId];
     _save.on = saved;
-    _save.label = saved ? @"Сохранено" : @"Сохранить";
+    _save.label = saved ? FTStr(@"Saved (button)") : FTStr(@"Save");
     NSString *d = _info.details ?: _infoError;
     _text.text = [d length] > 1500 ? [[d substringToIndex:1500] stringByAppendingString:@"…"] : d;
     [self layoutDetails];
@@ -393,11 +393,11 @@
 
 - (void)playerDidTapQuality:(FTPlayerView *)p {
     if (![_heights count]) return;
-    NSMutableArray *options = [NSMutableArray arrayWithObject:@"Автоматически"], *values = [NSMutableArray arrayWithObject:[NSNumber numberWithInt:0]];
+    NSMutableArray *options = [NSMutableArray arrayWithObject:FTStr(@"Automatic")], *values = [NSMutableArray arrayWithObject:[NSNumber numberWithInt:0]];
     for (NSNumber *h in [_heights reverseObjectEnumerator]) { [options addObject:[NSString stringWithFormat:@"%@p", h]]; [values addObject:h]; }
     NSUInteger now = [values indexOfObject:[NSNumber numberWithInt:_height]];
     __weak FTPlayerView *player = p;
-    [FTMenu showFrom:p.qualityButton title:@"Качество" options:options selected:now == NSNotFound ? 0 : (NSInteger)now choose:^(NSInteger i) {
+    [FTMenu showFrom:p.qualityButton title:FTStr(@"Quality") options:options selected:now == NSNotFound ? 0 : (NSInteger)now choose:^(NSInteger i) {
         self->_height = [[values objectAtIndex:(NSUInteger)i] intValue];
         double at = self->_stream.live ? 0 : self->_player.position;
         [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:at];
@@ -405,10 +405,10 @@
 }
 
 - (void)playerDidTapCaptions:(FTPlayerView *)p {
-    NSMutableArray *options = [NSMutableArray arrayWithObject:@"Выключены"];
+    NSMutableArray *options = [NSMutableArray arrayWithObject:FTStr(@"Off")];
     for (NSDictionary *c in _stream.captions) [options addObject:[c objectForKey:@"name"]];
     __weak FTPlayerView *player = p;
-    [FTMenu showFrom:p.captionsButton title:@"Субтитры" options:options selected:_caption + 1 choose:^(NSInteger i) {
+    [FTMenu showFrom:p.captionsButton title:FTStr(@"Subtitles") options:options selected:_caption + 1 choose:^(NSInteger i) {
         self->_caption = i - 1;
         self->_player.cues = nil;
         if (i == 0) return;

@@ -43,11 +43,11 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _controls.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35f];
     [self addSubview:_controls];
     _playButton = [FTButton icon:FTIconPlay label:nil target:self action:@selector(toggle)];
-    _playButton.accessibilityLabel = @"Воспроизведение";
+    _playButton.accessibilityLabel = FTStr(@"Play or pause");
     _back10 = [FTButton icon:FTIconRewind label:nil target:self action:@selector(skipBack)];
-    _back10.accessibilityLabel = @"Назад на 10 секунд";
+    _back10.accessibilityLabel = FTStr(@"Back 10 seconds");
     _forward10 = [FTButton icon:FTIconForward label:nil target:self action:@selector(skipForward)];
-    _forward10.accessibilityLabel = @"Вперёд на 10 секунд";
+    _forward10.accessibilityLabel = FTStr(@"Forward 10 seconds");
     _bottom = [[UIView alloc] initWithFrame:CGRectZero];
     _bottom.backgroundColor = [UIColor colorWithPatternImage:[FTSkin glossBar]];
     _bottom.alpha = 0.9f;
@@ -63,11 +63,11 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _total = FTLabel(13, NO, [UIColor whiteColor]);
     _total.textAlignment = FTAlignCenter;
     _full = [FTButton icon:FTIconExpand label:nil target:self action:@selector(tapFull)];
-    _full.accessibilityLabel = @"На весь экран";
+    _full.accessibilityLabel = FTStr(@"Full screen");
     _quality = [FTButton icon:FTIconGear label:nil target:self action:@selector(tapQuality)];
-    _quality.accessibilityLabel = @"Качество";
+    _quality.accessibilityLabel = FTStr(@"Quality");
     _cc = [FTButton icon:FTIconCaptions label:nil target:self action:@selector(tapCaptions)];
-    _cc.accessibilityLabel = @"Субтитры";
+    _cc.accessibilityLabel = FTStr(@"Subtitles");
     for (UIView *v in [NSArray arrayWithObjects:_playButton, _back10, _forward10, _bottom, nil]) [_controls addSubview:v];
     for (UIView *v in [NSArray arrayWithObjects:_slider, _now, _total, _full, _quality, _cc, nil]) [_bottom addSubview:v];
 
@@ -77,7 +77,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _error.numberOfLines = 0;
     _error.textAlignment = FTAlignCenter;
     [self addSubview:_error];
-    _retry = [FTButton icon:FTIconNone label:@"Повторить" target:self action:@selector(tapRetry)];
+    _retry = [FTButton icon:FTIconNone label:FTStr(@"Try Again") target:self action:@selector(tapRetry)];
     _retry.filled = YES;
     _retry.hidden = YES;
     [self addSubview:_retry];
@@ -237,7 +237,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 - (void)statusChanged {
     if (_item.status == AVPlayerItemStatusFailed) {
         NSLog(@"FiveTube: player error %@", _item.error);
-        [self fail:[NSString stringWithFormat:@"Не удалось воспроизвести видео. %@", [_item.error localizedDescription] ?: @""]];
+        [self fail:[NSString stringWithFormat:FTStr(@"Could not play the video. %@"), [_item.error localizedDescription] ?: @""]];
     } else if (_item.status == AVPlayerItemStatusReadyToPlay) {
         if (_startAt > 0) { double t = _startAt; _startAt = 0; [self seek:t]; }
         if (_wantsPlay) [_player play];
@@ -256,7 +256,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 
 - (void)broke:(NSNotification *)n {
     double at = self.position;
-    [self fail:@"Соединение прервалось."];
+    [self fail:FTStr(@"The connection was lost.")];
     _startAt = at;
 }
 
@@ -292,7 +292,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _lastTick = now;
     if (!_dragging && !_seeking) {
         _slider.value = len > 0 ? (float)(now / len) : 0;
-        _now.text = _live ? @"Эфир" : FTTimeString(now);
+        _now.text = _live ? FTStr(@"Live") : FTTimeString(now);
     }
     _total.text = _live ? @"" : FTTimeString(len);
     [self showCueAt:now];

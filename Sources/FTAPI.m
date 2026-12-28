@@ -58,7 +58,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     [r setHTTPShouldHandleCookies:NO];
     [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
         id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
-        if (!e && (status != 200 || !j)) e = FTError([NSString stringWithFormat:@"YouTube ответил ошибкой %d.", (int)status]);
+        if (!e && (status != 200 || !j)) e = FTError([NSString stringWithFormat:FTStr(@"YouTube answered with error %d."), (int)status]);
         block(status == 200 ? j : nil, status, e);
     }];
 }
@@ -155,7 +155,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
                 if (url && name) [caps addObject:[NSDictionary dictionaryWithObjectsAndKeys:url, @"url", name, @"name", nil]];
             }
             s.captions = caps;
-            if (j && !s.hls) e = FTError(FTGetString(j, @"playabilityStatus.reason") ?: @"Для этого видео нет потока, который играет на iOS 5.");
+            if (j && !s.hls) e = FTError(FTGetString(j, @"playabilityStatus.reason") ?: FTStr(@"This video has no stream that plays on iOS 5."));
             FTMain(^{ block(s.hls ? s : nil, e); });
         }];
     }];

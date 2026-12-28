@@ -99,7 +99,7 @@ NSString *FTTimeString(double seconds) {
 
 NSError *FTError(NSString *message) {
     return [NSError errorWithDomain:@"FiveTube" code:1
-                           userInfo:[NSDictionary dictionaryWithObject:message ?: @"Неизвестная ошибка" forKey:NSLocalizedDescriptionKey]];
+                           userInfo:[NSDictionary dictionaryWithObject:message ?: FTStr(@"Unknown error") forKey:NSLocalizedDescriptionKey]];
 }
 
 NSString *FTSupportPath(NSString *name) {

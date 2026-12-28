@@ -266,7 +266,7 @@ static NSDictionary *FTAttributes(NSString *line) {
     [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
         NSString *text = d && status == 200 ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
         NSArray *heights = text ? [self parseMaster:text] : nil;
-        if (![heights count] && !e) e = FTError(@"Нет качества, которое потянет iPad.");
+        if (![heights count] && !e) e = FTError(FTStr(@"There is no quality this iPad can play."));
         dispatch_async(dispatch_get_main_queue(), ^{ block(heights, [heights count] ? nil : e); });
     }];
 }

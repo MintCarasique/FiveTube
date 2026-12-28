@@ -168,7 +168,7 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
                 if (!s.continuation) s.continuation = FTContinuation([content objectForKey:k]);
             }
             // The carousel has no title of its own: the one found belongs to its first video.
-            if ([s.items count] && [s.title isEqualToString:[[s.items objectAtIndex:0] title]]) s.title = @"Сейчас смотрят";
+            if ([s.items count] && [s.title isEqualToString:[[s.items objectAtIndex:0] title]]) s.title = FTStr(@"Watching Now");
             if ([s.items count]) [_shelves insertObject:s atIndex:MIN(at, [_shelves count])];
         } else if ([key isEqualToString:@"onFocusCommand"] || [key isEqualToString:@"menu"] || [key isEqualToString:@"engagementPanels"] ||
                    [key isEqualToString:@"responseContext"] || [key isEqualToString:@"autoplay"]) {

@@ -1,6 +1,9 @@
 // FiveTube: common helpers. Deployment target is iOS 5.0, so nothing newer may be called unguarded.
 #import <UIKit/UIKit.h>
 
+// Texts are written in English in the code; Resources/ru.lproj holds the Russian ones. toolchain/strings.py checks them.
+#define FTStr(text) [[NSBundle mainBundle] localizedStringForKey:(text) value:nil table:nil]
+
 // The same values iOS 5 knows as UITextAlignmentCenter, UILineBreakModeWordWrap and UILineBreakModeTailTruncation.
 #define FTAlignCenter 1
 #define FTBreakWords 0

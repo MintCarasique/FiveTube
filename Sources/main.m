@@ -48,7 +48,7 @@ static UIImage *FTBarImage(UIImage *i) {
 - (void)fill {
     UIViewController *pages[] = {[FTFeedVC home], [FTFeedVC explore], [FTFeedVC subscriptions], [FTFeedVC history], [FTFeedVC saved],
                                  [[FTSearchVC alloc] init], [[FTAccountVC alloc] init]};
-    NSString *titles[] = {@"Главная", @"Обзор", @"Подписки", @"История", @"Сохранённое", @"Поиск", @"Аккаунт"};
+    NSString *titles[] = {FTStr(@"Home"), FTStr(@"Explore"), FTStr(@"Subscriptions"), FTStr(@"History"), FTStr(@"Saved"), FTStr(@"Search"), FTStr(@"Account")};
     FTIcon icons[] = {FTIconHome, FTIconExplore, FTIconHeart, FTIconClock, FTIconBookmark, FTIconSearch, FTIconPerson};
     NSMutableArray *a = [NSMutableArray array];
     for (int i = 0; i < 7; i++) {       // the iPad guidelines advise no more than seven

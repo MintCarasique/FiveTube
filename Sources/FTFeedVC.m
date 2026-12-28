@@ -70,11 +70,11 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     return v;
 }
 + (FTFeedVC *)feed:(NSString *)b heading:(NSString *)h { return [self make:FTFeedRemote browse:b heading:h]; }
-+ (FTFeedVC *)home { return [self make:FTFeedHome browse:nil heading:@"Главная"]; }
-+ (FTFeedVC *)explore { return [FTExploreVC make:FTFeedRemote browse:@"FEtopics_music" heading:@"Обзор"]; }
-+ (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:@"Подписки"]; }
-+ (FTFeedVC *)history { return [self make:FTFeedHistory browse:nil heading:@"История"]; }
-+ (FTFeedVC *)saved { return [self make:FTFeedSaved browse:nil heading:@"Сохранённое"]; }
++ (FTFeedVC *)home { return [self make:FTFeedHome browse:nil heading:FTStr(@"Home")]; }
++ (FTFeedVC *)explore { return [FTExploreVC make:FTFeedRemote browse:@"FEtopics_music" heading:FTStr(@"Explore")]; }
++ (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:FTStr(@"Subscriptions")]; }
++ (FTFeedVC *)history { return [self make:FTFeedHistory browse:nil heading:FTStr(@"History")]; }
++ (FTFeedVC *)saved { return [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")]; }
 
 - (id)init {
     if ((self = [super init])) {
@@ -115,7 +115,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _message.numberOfLines = 0;
     _message.textAlignment = FTAlignCenter;
     [self.view addSubview:_message];
-    _retry = [FTButton icon:FTIconNone label:@"Повторить" target:self action:@selector(reload)];
+    _retry = [FTButton icon:FTIconNone label:FTStr(@"Try Again") target:self action:@selector(reload)];
     _retry.filled = YES;
     _retry.hidden = YES;
     [self.view addSubview:_retry];
@@ -124,7 +124,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         self.navigationItem.rightBarButtonItem = _subscribe;
         [self updateSubscribe];
     } else {
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Обновить" style:UIBarButtonItemStyleBordered target:self action:@selector(reload)];
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:FTStr(@"Refresh") style:UIBarButtonItemStyleBordered target:self action:@selector(reload)];
     }
     _columns = 0;
     if (_page) [self show]; else if (!_loading) [self reload]; else [_spinner startAnimating];
@@ -181,12 +181,12 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     NSString *browse = _browseId;
     switch (_kind) {
         case FTFeedRemote: break;
-        case FTFeedSaved: [self showLocal:[FTStore shared].saved empty:@"Здесь появятся видео, которые вы сохраните на экране просмотра."]; return;
+        case FTFeedSaved: [self showLocal:[FTStore shared].saved empty:FTStr(@"Videos you save while watching will appear here.")]; return;
         case FTFeedHistory:
-            if (!signedIn) { [self showLocal:[FTStore shared].history empty:@"Вы ещё ничего не смотрели."]; return; }
+            if (!signedIn) { [self showLocal:[FTStore shared].history empty:FTStr(@"You have not watched anything yet.")]; return; }
             browse = @"FEhistory"; break;
         case FTFeedSubscriptions:
-            if (!signedIn) { [self showLocal:[FTStore shared].channels empty:@"Подпишитесь на каналы на их страницах или войдите в аккаунт, чтобы увидеть свои подписки."]; return; }
+            if (!signedIn) { [self showLocal:[FTStore shared].channels empty:FTStr(@"Subscribe to channels on their pages, or sign in to see your subscriptions.")]; return; }
             browse = @"FEsubscriptions"; break;
         case FTFeedHome:
             if (!signedIn) { _page = nil; [self loadHome:[NSArray arrayWithObjects:@"FEtopics_music", @"FEtopics_gaming", @"FEtopics_sports", nil] request:request]; return; }
@@ -215,7 +215,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
                 for (FTItem *i in [FTStore shared].history) if (i.progress > 0.02f && i.progress < 0.95f && [unfinished count] < 3) [unfinished addObject:i];
                 if ([unfinished count]) {
                     FTShelf *s = [[FTShelf alloc] init];
-                    s.title = @"Продолжить просмотр";
+                    s.title = FTStr(@"Continue Watching");
                     [s.items addObjectsFromArray:unfinished];
                     [all.shelves addObject:s];
                 }
@@ -243,7 +243,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if (page) {
         _page = page;
         [self show];
-        _message.text = [page.shelves count] ? nil : @"Здесь пока пусто.";
+        _message.text = [page.shelves count] ? nil : FTStr(@"Nothing here yet.");
     } else if (!_page) {
         _message.text = [error localizedDescription];
         _retry.hidden = NO;
@@ -328,7 +328,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 - (void)updateSubscribe {
     if (!_subscribe) return;
     BOOL on = [[FTStore shared] isSubscribed:_browseId];
-    _subscribe.title = on ? @"Вы подписаны" : @"Подписаться";
+    _subscribe.title = on ? FTStr(@"Subscribed") : FTStr(@"Subscribe");
     [_subscribe setBackgroundImage:[FTSkin key:on pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
     [_subscribe setTitleTextAttributes:FTTextLook(12, on) forState:UIControlStateNormal];
 }
@@ -358,7 +358,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     self.navigationItem.rightBarButtonItem = nil;
     NSInteger now = 0;
     for (NSInteger i = 0; i < 4; i++) if ([kSections[i] isEqualToString:_browseId]) now = i;
-    _segments = [[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:@"Музыка", @"Игры", @"Новости", @"Спорт", nil]];
+    _segments = [[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:FTStr(@"Music"), FTStr(@"Gaming"), FTStr(@"News"), FTStr(@"Sports"), nil]];
     [_segments setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
     [_segments setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
     [_segments setBackgroundImage:[FTSkin key:1 pressed:NO height:30] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
@@ -425,10 +425,10 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.heading = @"Поиск";        // for back buttons: the bar itself shows the field
+    self.heading = FTStr(@"Search");        // for back buttons: the bar itself shows the field
     if (!_field) {
         _field = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 560, 44)];
-        _field.placeholder = @"Найти видео";
+        _field.placeholder = FTStr(@"Search videos");
         _field.autocorrectionType = UITextAutocorrectionTypeNo;
         _field.autocapitalizationType = UITextAutocapitalizationTypeNone;
         _field.backgroundImage = [[UIImage alloc] init];    // the bar shows through
@@ -528,7 +528,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 @implementation FTAccountVC
 - (id)init {
     if ((self = [super init])) {
-        self.heading = @"Аккаунт и настройки";
+        self.heading = FTStr(@"Account and Settings");
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:FTAuthChanged object:nil];
     }
     return self;
@@ -569,9 +569,9 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     if (in) _waiting = NO;
     if (!_waiting) {
         _code = nil;
-        _status = in ? ([FTAuth shared].accountName ?: @"Вход выполнен") : @"Вы не вошли в аккаунт";
-        _help = in ? @"Главная, подписки и история загружаются из вашего аккаунта."
-                   : @"Без входа работают поиск, каналы и просмотр, а история и подписки хранятся на этом iPad. Пароль здесь вводить не нужно: вы подтвердите код на телефоне или компьютере. В аккаунте Google доступ будет назван «YouTube on TV», отозвать его можно там же.";
+        _status = in ? ([FTAuth shared].accountName ?: FTStr(@"Signed in")) : FTStr(@"You are not signed in");
+        _help = in ? FTStr(@"Home, subscriptions and history come from your account.")
+                   : FTStr(@"Search, channels and playback work without signing in; history and subscriptions are then kept on this iPad. You never type your password here: you confirm a code on your phone or computer. Your Google account will list the access as “YouTube on TV”, and you can revoke it there.");
     }
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     _shorts.on = [d boolForKey:@"showShorts"];
@@ -581,9 +581,9 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 3; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 0 ? (_code ? 3 : 2) : s == 1 ? 3 : 1; }
-- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? @"Аккаунт" : s == 1 ? @"Просмотр" : @"История"; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? FTStr(@"Account") : s == 1 ? FTStr(@"Playback") : FTStr(@"History"); }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
-    return s == 0 ? _help : s == 1 ? @"iPad первого поколения показывает видео до 720p." : nil;
+    return s == 0 ? _help : s == 1 ? FTStr(@"The first iPad plays video up to 720p.") : nil;
 }
 - (BOOL)isCode:(NSIndexPath *)ip { return ip.section == 0 && ip.row == 1 && _code; }
 - (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip { return [self isCode:ip] ? 84 : 44; }
@@ -604,23 +604,23 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
             c.textLabel.font = [UIFont boldSystemFontOfSize:48];
             c.textLabel.textColor = [FTTheme accentInk];
         } else {
-            c.textLabel.text = _waiting ? @"Отмена" : [FTAuth shared].signedIn ? @"Выйти" : @"Войти по коду";
+            c.textLabel.text = _waiting ? FTStr(@"Cancel") : [FTAuth shared].signedIn ? FTStr(@"Sign Out") : FTStr(@"Sign In with a Code");
             c.selectionStyle = UITableViewCellSelectionStyleGray;
             if (!_waiting && ![FTAuth shared].signedIn) c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
     } else if (ip.section == 1) {
         if (ip.row == 0) {
             NSInteger q = [[NSUserDefaults standardUserDefaults] integerForKey:@"quality"];
-            c.textLabel.text = @"Качество";
-            c.detailTextLabel.text = q ? [NSString stringWithFormat:@"До %dp", (int)q] : @"Автоматически";
+            c.textLabel.text = FTStr(@"Quality");
+            c.detailTextLabel.text = q ? [NSString stringWithFormat:FTStr(@"Up to %dp"), (int)q] : FTStr(@"Automatic");
             c.selectionStyle = UITableViewCellSelectionStyleGray;
         } else {
-            c.textLabel.text = ip.row == 1 ? @"Показывать Shorts" : @"Звук при погашенном экране";
+            c.textLabel.text = ip.row == 1 ? FTStr(@"Show Shorts") : FTStr(@"Audio with the Screen Off");
             c.accessoryView = ip.row == 1 ? _shorts : _background;
             c.accessoryView.accessibilityLabel = c.textLabel.text;
         }
     } else {
-        c.textLabel.text = @"Очистить историю на этом iPad";
+        c.textLabel.text = FTStr(@"Clear History on This iPad");
         c.selectionStyle = UITableViewCellSelectionStyleGray;
     }
     return c;
@@ -631,26 +631,26 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     UITableViewCell *c = [t cellForRowAtIndexPath:ip];
     if (ip.section == 0 && ip.row == (_code ? 2 : 1)) [self tapAccount:c];
     else if (ip.section == 1 && ip.row == 0) [self tapQuality:c.detailTextLabel];
-    else if (ip.section == 2) [FTMenu confirmFrom:c.textLabel title:@"История просмотра и поиска на этом iPad будет удалена." button:@"Удалить историю" action:^{ [[FTStore shared] clearHistory]; }];
+    else if (ip.section == 2) [FTMenu confirmFrom:c.textLabel title:FTStr(@"The watch and search history on this iPad will be deleted.") button:FTStr(@"Delete History") action:^{ [[FTStore shared] clearHistory]; }];
 }
 
 - (void)tapAccount:(UITableViewCell *)cell {
     if (_waiting) { [[FTAuth shared] cancel]; _waiting = NO; [self refresh]; return; }
     if ([FTAuth shared].signedIn) {
-        [FTMenu confirmFrom:cell.textLabel title:@"История и подписки аккаунта пропадут с этого iPad, но останутся на YouTube." button:@"Выйти" action:^{ [[FTAuth shared] signOut]; }];
+        [FTMenu confirmFrom:cell.textLabel title:FTStr(@"The history and subscriptions of your account will disappear from this iPad but stay on YouTube.") button:FTStr(@"Sign Out") action:^{ [[FTAuth shared] signOut]; }];
         return;
     }
     _waiting = YES;
-    _status = @"Получаем код…";
+    _status = FTStr(@"Getting a code…");
     _help = nil;
     [self refresh];
     __weak FTAccountVC *weak = self;
     [[FTAuth shared] beginWithCode:^(NSString *code, NSString *url) {
         FTAccountVC *me = weak;
         if (!me) return;
-        me->_status = @"Введите этот код на телефоне или компьютере";
+        me->_status = FTStr(@"Enter this code on your phone or computer");
         me->_code = code;
-        me->_help = [NSString stringWithFormat:@"Откройте %@, введите код и подтвердите вход. Эта страница обновится сама.", [url stringByReplacingOccurrencesOfString:@"https://www." withString:@""]];
+        me->_help = [NSString stringWithFormat:FTStr(@"Open %@, enter the code and confirm the sign-in. This page will update by itself."), [url stringByReplacingOccurrencesOfString:@"https://www." withString:@""]];
         [me refresh];
     } done:^(NSError *error) {
         FTAccountVC *me = weak;
@@ -668,7 +668,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     int values[] = {0, 360, 480, 720};
     NSInteger now = [[NSUserDefaults standardUserDefaults] integerForKey:@"quality"], selected = 0;
     for (int i = 0; i < 4; i++) if (values[i] == now) selected = i;
-    [FTMenu showFrom:anchor title:@"Качество видео" options:[NSArray arrayWithObjects:@"Автоматически", @"До 360p", @"До 480p", @"До 720p", nil] selected:selected choose:^(NSInteger i) {
+    [FTMenu showFrom:anchor title:FTStr(@"Video Quality") options:[NSArray arrayWithObjects:FTStr(@"Automatic"), FTStr(@"Up to 360p"), FTStr(@"Up to 480p"), FTStr(@"Up to 720p"), nil] selected:selected choose:^(NSInteger i) {
         int v[] = {0, 360, 480, 720};
         [[NSUserDefaults standardUserDefaults] setInteger:v[i] forKey:@"quality"];
         [self refresh];

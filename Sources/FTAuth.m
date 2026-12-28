@@ -119,14 +119,14 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
 - (void)beginWithCode:(void (^)(NSString *, NSString *))onCode done:(void (^)(NSError *))done {
     NSUInteger attempt = ++_attempt;
     [self loadClient:^(BOOL ok) {
-        if (!ok) { FTMain(^{ if (attempt == self->_attempt) done(FTError(@"Не удалось получить параметры входа. Проверьте интернет и попробуйте ещё раз.")); }); return; }
+        if (!ok) { FTMain(^{ if (attempt == self->_attempt) done(FTError(FTStr(@"Could not prepare the sign-in. Check your internet connection and try again."))); }); return; }
         NSDictionary *body = [NSDictionary dictionaryWithObjectsAndKeys:self->_clientId, @"client_id", [self deviceId], @"device_id",
                               @"ytlr::", @"model_name", kScope, @"scope", nil];
         [self oauth:@"device/code" body:body done:^(NSDictionary *j, NSError *e) {
             NSString *device = FTGetString(j, @"device_code"), *code = FTGetString(j, @"user_code");
             FTMain(^{
                 if (attempt != self->_attempt) return;
-                if (!device || !code) { done(e ?: FTError(@"YouTube не выдал код для входа.")); return; }
+                if (!device || !code) { done(e ?: FTError(FTStr(@"YouTube did not provide a sign-in code."))); return; }
                 onCode(code, FTGetString(j, @"verification_url") ?: @"https://www.google.com/device");
                 [self poll:device interval:MAX(5, [FTGetString(j, @"interval") doubleValue])
                      until:[NSDate timeIntervalSinceReferenceDate] + [FTGetString(j, @"expires_in") doubleValue] attempt:attempt done:done];
@@ -138,7 +138,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
 - (void)poll:(NSString *)device interval:(double)interval until:(NSTimeInterval)until attempt:(NSUInteger)attempt done:(void (^)(NSError *))done {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(interval * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (attempt != self->_attempt) return;
-        if ([NSDate timeIntervalSinceReferenceDate] > until) { done(FTError(@"Код устарел. Запросите новый.")); return; }
+        if ([NSDate timeIntervalSinceReferenceDate] > until) { done(FTError(FTStr(@"The code has expired. Request a new one."))); return; }
         NSDictionary *body = [NSDictionary dictionaryWithObjectsAndKeys:device, @"code", self->_clientId, @"client_id",
                               self->_clientSecret, @"client_secret", @"http://oauth.net/grant_type/device/1.0", @"grant_type", nil];
         [self oauth:@"token" body:body done:^(NSDictionary *j, NSError *e) {
@@ -157,7 +157,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
                     BOOL slow = [error isEqualToString:@"slow_down"];
                     [self poll:device interval:interval + (slow ? 5 : 0) until:until attempt:attempt done:done];
                 } else {
-                    done(FTError([error isEqualToString:@"access_denied"] ? @"Вход отклонён." : [@"Ошибка входа: " stringByAppendingString:error]));
+                    done(FTError([error isEqualToString:@"access_denied"] ? FTStr(@"The sign-in was declined.") : [NSString stringWithFormat:FTStr(@"Sign-in failed: %@"), error]));
                 }
             });
         }];

@@ -7,6 +7,14 @@ VERSION=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
 TOOLCHAIN=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain
 FLAGS=(-fobjc-arc -Os -g0 -Wall -Wno-deprecated-declarations -Wno-objc-missing-super-calls -fno-modules)
 
+python3 toolchain/strings.py Sources Resources
+texts() {
+    for l in en ru; do
+        mkdir -p "$APP/$l.lproj"
+        plutil -convert binary1 -o "$APP/$l.lproj/Localizable.strings" "Resources/$l.lproj/Localizable.strings"
+    done
+}
+
 if [ "${1:-}" = sim ]; then
     APP=build/sim/FiveTube.app
     rm -rf "$APP"; mkdir -p "$APP"
@@ -14,6 +22,7 @@ if [ "${1:-}" = sim ]; then
         -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -framework AVFoundation \
         -framework CoreMedia -framework MediaPlayer -framework Security -Xlinker -platform_version -Xlinker ios-simulator -Xlinker 15.0 -Xlinker 14.0 -o "$APP/FiveTube"
     cp Resources/*.png Resources/certs/*.cer "$APP/"
+    texts
     sed -e 's/iPhoneOS</iPhoneSimulator</' -e 's/<string>5.0</<string>15.0</' -e 's/<string>armv7</<string>arm64</' Resources/Info.plist > "$APP/Info.plist"
     codesign -f -s - "$APP"
     exit
@@ -59,6 +68,7 @@ python3 toolchain/thumb.py "$APP/FiveTube"
 strip -x "$APP/FiveTube"
 
 cp Resources/*.png Resources/certs/*.cer "$APP/"
+texts
 plutil -convert binary1 -o "$APP/Info.plist" Resources/Info.plist
 printf 'APPL????' > "$APP/PkgInfo"
 python3 toolchain/sign.py "$APP/FiveTube" app.fivetube toolchain/entitlements.plist "$APP/Info.plist"
