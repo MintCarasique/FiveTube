@@ -29,7 +29,7 @@ Built for one device rather than ported to it: a native iOS 5 app that offers on
 - Supported device: iPad 1 only (iOS 5, armv7, one core, 256 MB of memory, 1024×768, not Retina). Other iPads and iPhones are out of scope.
 - Video: H.264 up to 720p at 30 frames per second. No VP9, AV1 or 1080p.
 - Features: home, explore by topic, search with suggestions, channels, subscriptions, history, saved videos, subtitles, quality choice, full screen, resuming, optional audio with the screen off.
-- Age-restricted videos: only when signed in, 360p.
+- Age-restricted videos: only when signed in, up to 720p.
 - No SponsorBlock: its server does not accept the ciphers available in iOS 5.
 - Only functions present in iOS 5 may be called; the build enforces this.
 - Languages: English and Russian, following the language of the iPad. The build fails when a translation is missing.

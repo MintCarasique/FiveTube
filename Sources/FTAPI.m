@@ -2,6 +2,7 @@
 #import "FTAuth.h"
 #import "FTCore.h"
 #import "FTNet.h"
+#import "FTProxy.h"
 #import "FTSolver.h"
 
 NSString *const FTUserAgentTV = @"Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2; Fire OS 6.0) Cobalt/22.lts.3.306369-gold (unlike Gecko) v8/8.8.278.8-jit gles Starboard/13, Amazon_ATV_mediatek8695_2019/NS6294 (Amazon, AFTMM, Wireless) com.amazon.firetv.youtube/22.3.r2.v66.0";
@@ -186,29 +187,62 @@ static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilitySt
         [body setObject:[NSDictionary dictionaryWithObject:[NSDictionary dictionaryWithObjectsAndKeys:timestamp, @"signatureTimestamp", @"HTML5_PREF_WANTS", @"html5Preference", nil]
                                                     forKey:@"contentPlaybackContext"] forKey:@"playbackContext"];
         [self tv:@"player" client:FTClientTVOld body:body
-            mask:@"playabilityStatus(status,reason),streamingData(hlsManifestUrl,formats(itag,url,signatureCipher,height)),videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
+            mask:@"playabilityStatus(status,reason),streamingData(hlsManifestUrl,formats(itag,url,signatureCipher,height),adaptiveFormats(itag,url,signatureCipher,mimeType,width,height,fps,bitrate,indexRange,isDrc,audioTrack.audioIsDefault)),videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
       completion:^(id j, NSError *e) {
             if (!j) { FTMain(^{ block(nil, e); }); return; }
             FTStream *s = [self streamWithJSON:j];
             if (s.hls) { FTMain(^{ block(s, nil); }); return; }
-            // Format 18 is H.264 with sound, 360 lines.
-            id format = nil, formats = FTGet(j, @"streamingData.formats");
-            if ([formats isKindOfClass:[NSArray class]]) for (id f in formats) if ([FTGetString(f, @"itag") intValue] == 18) format = f;
             BOOL playable = [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"OK"];
-            s.file = format ? [[FTSolver shared] addressOf:format] : nil;
-            s.fileHeight = [FTGetString(format, @"height") intValue] ?: 360;
-            [self check:s.file until:[NSDate timeIntervalSinceReferenceDate] + 10 completion:^(BOOL opens) {
-                if (opens) { FTMain(^{ block(s, nil); }); return; }
-                // A refusal that needs the user (age, payment) is final.
-                BOOL login = [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"LOGIN_REQUIRED"];
-                if (!newer && !login) {
-                    [self accountStream:videoId newer:YES preparing:preparing completion:^(FTStream *s2, NSError *e2) { block(s2, s2 || playable ? e2 : FTNoStream(j)); }];
-                    return;
-                }
-                FTMain(^{ block(nil, FTNoStream(j)); });
+            NSArray *parts = [self partsWithJSON:j];
+            [self check:[[parts lastObject] objectForKey:@"address"] until:[NSDate timeIntervalSinceReferenceDate] + 10 completion:^(BOOL partsOpen) {
+                if (partsOpen) { s.parts = parts; FTMain(^{ block(s, nil); }); return; }
+                // Format 18 is one file: H.264 with sound, 360 lines.
+                id format = nil, formats = FTGet(j, @"streamingData.formats");
+                if ([formats isKindOfClass:[NSArray class]]) for (id f in formats) if ([FTGetString(f, @"itag") intValue] == 18) format = f;
+                s.file = format ? [[FTSolver shared] addressOf:format] : nil;
+                s.fileHeight = [FTGetString(format, @"height") intValue] ?: 360;
+                [self check:s.file until:[NSDate timeIntervalSinceReferenceDate] + (parts ? 0 : 10) completion:^(BOOL opens) {
+                    if (opens) { FTMain(^{ block(s, nil); }); return; }
+                    // A refusal that needs the user (age, payment) is final.
+                    BOOL login = [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"LOGIN_REQUIRED"];
+                    if (!newer && !login) {
+                        [self accountStream:videoId newer:YES preparing:preparing completion:^(FTStream *s2, NSError *e2) { block(s2, s2 || playable ? e2 : FTNoStream(j)); }];
+                        return;
+                    }
+                    FTMain(^{ block(nil, FTNoStream(j)); });
+                }];
             }];
         }];
     }];
+}
+
+// Separate picture and sound that this iPad plays, for openParts: of FTProxy. The sound is the last one.
++ (NSArray *)partsWithJSON:(id)j {
+    id formats = FTGet(j, @"streamingData.adaptiveFormats"), sound = nil;
+    if (![formats isKindOfClass:[NSArray class]]) return nil;
+    NSMutableArray *chosen = [NSMutableArray array], *parts = [NSMutableArray array];
+    for (id f in formats) {
+        NSString *type = FTGetString(f, @"mimeType");
+        if ([FTGetString(f, @"itag") intValue] == 140 && ![FTGet(f, @"isDrc") boolValue]) {
+            // Dubbed videos have a sound for each language.
+            if (!sound || [FTGet(f, @"audioTrack.audioIsDefault") boolValue]) sound = f;
+        } else if ([type rangeOfString:@"avc1"].length &&
+                   [FTProxy canPlayWidth:[FTGetString(f, @"width") intValue] height:[FTGetString(f, @"height") intValue] fps:[FTGetString(f, @"fps") doubleValue]]) {
+            [chosen addObject:f];
+        }
+    }
+    if (!sound || ![chosen count]) return nil;
+    [chosen addObject:sound];
+    for (id f in chosen) {
+        NSArray *type = [FTGetString(f, @"mimeType") componentsSeparatedByString:@"\""];       // video/mp4; codecs="..."
+        long long index = [FTGetString(f, @"indexRange.end") longLongValue];
+        NSString *address = index && [type count] > 1 ? [[FTSolver shared] addressOf:f] : nil;
+        if (!address) { if (f == sound) return nil; continue; }
+        [parts addObject:[NSDictionary dictionaryWithObjectsAndKeys:address, @"address", [type objectAtIndex:1], @"codecs",
+                          [NSNumber numberWithInt:[FTGetString(f, @"width") intValue]], @"width", [NSNumber numberWithInt:[FTGetString(f, @"height") intValue]], @"height",
+                          [NSNumber numberWithInt:[FTGetString(f, @"bitrate") intValue]], @"bitrate", [NSNumber numberWithLongLong:index + 1], @"index", nil]];
+    }
+    return [parts count] > 1 ? parts : nil;
 }
 
 // YouTube keeps some videos closed for the first seconds, the time its advertising would take. Waits for that.

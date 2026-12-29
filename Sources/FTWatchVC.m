@@ -259,7 +259,9 @@
             [UIApplication sharedApplication].idleTimerDisabled = YES;
             [self nowPlaying];
         };
-        if (stream.file) {
+        if (stream.parts) {
+            opened([[FTProxy shared] openParts:stream.parts], nil);
+        } else if (stream.file) {
             [[FTProxy shared] openFile:stream.file height:stream.fileHeight];
             opened([NSArray arrayWithObject:[NSNumber numberWithInt:stream.fileHeight]], nil);
         } else {

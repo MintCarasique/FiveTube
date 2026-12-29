@@ -2,6 +2,7 @@
 #import "FTAPI.h"
 #import "FTCore.h"
 #import "FTNet.h"
+#import "remux.h"
 #import <arpa/inet.h>
 #import <sys/socket.h>
 #import <sys/time.h>
@@ -22,9 +23,13 @@
 @public
     NSString *url, *prefix, *ext;
     NSMutableDictionary *segments;   // sequence number -> address without the common prefix
+    // For an MP4 file, whose parts are converted into segments:
+    long long index;                 // where its index ends, 0 for a real playlist
+    Track *track;
 }
 @end
 @implementation FTPlaylist
+- (void)dealloc { TrackClose(track); }
 @end
 
 // Streams one remote file into a socket. Lives on the thread of that socket.
@@ -34,6 +39,7 @@
     BOOL done, started, failed;
     long long sent;                  // of the body
     NSString *type;
+    Remux *remux;                    // converts the file on its way, or NULL
 }
 @end
 
@@ -53,6 +59,14 @@ static BOOL FTWriteString(int fd, NSString *s) {
     return FTWrite(fd, [d bytes], [d length]);
 }
 
+// The size after conversion is not known in advance, so it goes in chunks.
+static int FTWriteChunk(void *context, const void *bytes, size_t len) {
+    int fd = *(int *)context;
+    char size[16];
+    snprintf(size, sizeof size, "%lx\r\n", (unsigned long)len);
+    return FTWrite(fd, size, strlen(size)) && FTWrite(fd, bytes, len) && FTWrite(fd, "\r\n", 2);
+}
+
 @implementation FTPipe
 - (void)connection:(NSURLConnection *)c willSendRequestForAuthenticationChallenge:(NSURLAuthenticationChallenge *)ch { [FTNet answerChallenge:ch]; }
 - (NSCachedURLResponse *)connection:(NSURLConnection *)c willCacheResponse:(NSCachedURLResponse *)r { return nil; }
@@ -63,6 +77,11 @@ static BOOL FTWriteString(int fd, NSString *s) {
     if (started) {
         // Going on after a lost connection: the player already has the headers.
         if (status != 206) { failed = YES; done = YES; [c cancel]; }
+        return;
+    }
+    if (remux) {
+        started = YES;
+        if (status != 206 || !FTWriteString(fd, [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: %@\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n", type])) { done = YES; [c cancel]; }
         return;
     }
     NSMutableString *h = [NSMutableString stringWithFormat:@"HTTP/1.1 %d %@\r\nContent-Type: %@\r\nConnection: close\r\nAccept-Ranges: bytes\r\n",
@@ -76,7 +95,7 @@ static BOOL FTWriteString(int fd, NSString *s) {
 }
 - (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)data {
     // The player closed the connection: stop downloading.
-    if (!done && !FTWrite(fd, [data bytes], [data length])) { done = YES; [c cancel]; }
+    if (!done && !(remux ? RemuxFeed(remux, [data bytes], [data length]) : FTWrite(fd, [data bytes], [data length]))) { done = YES; [c cancel]; }
     sent += [data length];
 }
 - (void)connectionDidFinishLoading:(NSURLConnection *)c { done = YES; }
@@ -193,18 +212,21 @@ static BOOL FTWriteString(int fd, NSString *s) {
     } else if ([kind isEqualToString:@"s"] && [p count] == 5) {
         FTPlaylist *pl;
         NSString *url = nil, *ext;
+        int number = [[p objectAtIndex:4] intValue];
         @synchronized(self) {
             pl = [_playlists objectForKey:[p objectAtIndex:3]];
             NSString *tail = !pl ? nil : [pl->segments objectForKey:[NSNumber numberWithLongLong:[[p objectAtIndex:4] longLongValue]]];
             if (tail) url = [pl->prefix stringByAppendingString:tail];
             ext = pl ? pl->ext : @"ts";
         }
+        NSString *type = [ext isEqualToString:@"aac"] ? @"audio/aac" : @"video/MP2T";
+        if (pl && pl->index) { [self convert:number of:pl type:type fd:fd]; return; }
         if (!url) { [self fail:404 fd:fd]; return; }
-        [self pipe:url type:[ext isEqualToString:@"aac"] ? @"audio/aac" : @"video/MP2T" range:range fd:fd];
+        [self pipe:url type:type range:range remux:NULL fd:fd];
     } else if ([kind hasPrefix:@"file-"]) {
         NSString *file;
         @synchronized(self) { file = _file; }
-        if (file) [self pipe:file type:@"video/mp4" range:range ?: @"bytes=0-" fd:fd]; else [self fail:404 fd:fd];
+        if (file) [self pipe:file type:@"video/mp4" range:range ?: @"bytes=0-" remux:NULL fd:fd]; else [self fail:404 fd:fd];
     } else {
         [self fail:404 fd:fd];
     }
@@ -220,7 +242,20 @@ static BOOL FTWriteString(int fd, NSString *s) {
         FTWrite(fd, [d bytes], [d length]);
 }
 
-- (void)pipe:(NSString *)url type:(NSString *)type range:(NSString *)range fd:(int)fd {
+- (void)convert:(int)number of:(FTPlaylist *)p type:(NSString *)type fd:(int)fd {
+    if (![self loadTrack:p]) { [self fail:502 fd:fd]; return; }
+    Remux *remux = RemuxOpen(p->track, number, FTWriteChunk, &fd);
+    if (!remux) { [self fail:404 fd:fd]; return; }
+    uint64_t offset;
+    uint32_t size;
+    double duration;
+    TrackPart(p->track, number, &offset, &size, &duration);
+    [self pipe:p->url type:type range:[NSString stringWithFormat:@"bytes=%llu-%llu", offset, offset + size - 1] remux:remux fd:fd];
+    if (RemuxFinish(remux)) FTWrite(fd, "0\r\n\r\n", 5);     // without this the player knows that it was cut
+    RemuxClose(remux);
+}
+
+- (void)pipe:(NSString *)url type:(NSString *)type range:(NSString *)range remux:(Remux *)remux fd:(int)fd {
     long long sent = 0;
     // "bytes=FROM-" and "bytes=FROM-TO" can go on from the middle.
     NSArray *bounds = [range hasPrefix:@"bytes="] ? [[range substringFromIndex:6] componentsSeparatedByString:@"-"] : nil;
@@ -234,6 +269,7 @@ static BOOL FTWriteString(int fd, NSString *s) {
         FTPipe *pipe = [[FTPipe alloc] init];
         pipe->fd = fd;
         pipe->type = type;
+        pipe->remux = remux;
         pipe->started = sent > 0;
         NSURLConnection *c = [[NSURLConnection alloc] initWithRequest:r delegate:pipe startImmediately:NO];
         [c scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
@@ -287,6 +323,48 @@ static NSDictionary *FTAttributes(NSString *line) {
     @synchronized(self) { _file = [address copy]; _variants = nil; _playlists = nil; _audioNames = nil; }
 }
 
+// The A4 decodes H.264 up to 1280x720 at 30 fps.
++ (BOOL)canPlayWidth:(int)w height:(int)h fps:(double)fps {
+    return w > 0 && h > 0 && (long)w * h <= 1280 * 720 && MAX(w, h) <= 1280 && ((long)w * h <= 860 * 484 || fps <= 31);
+}
+
+- (NSArray *)openParts:(NSArray *)parts {
+    NSMutableDictionary *best = [NSMutableDictionary dictionary], *playlists = [NSMutableDictionary dictionary];
+    NSString *session = FTRandomHex(4), *sound = [session stringByAppendingString:@"a0"], *soundCodecs = nil;
+    int soundRate = 0;
+    for (NSDictionary *d in parts) {
+        if ([[d objectForKey:@"height"] intValue]) continue;
+        FTPlaylist *p = [self playlist:[d objectForKey:@"address"] ext:@"aac"];
+        p->index = [[d objectForKey:@"index"] longLongValue];
+        [playlists setObject:p forKey:sound];
+        soundCodecs = [d objectForKey:@"codecs"];
+        soundRate = [[d objectForKey:@"bitrate"] intValue];
+    }
+    for (NSDictionary *d in parts) {
+        int w = [[d objectForKey:@"width"] intValue], h = [[d objectForKey:@"height"] intValue];
+        if (!h) continue;
+        FTVariant *v = [[FTVariant alloc] init];
+        v->height = MIN(w, h);
+        v->bandwidth = [[d objectForKey:@"bitrate"] intValue] + soundRate;
+        v->codecs = [NSString stringWithFormat:@"%@,%@", [d objectForKey:@"codecs"], soundCodecs];
+        v->resolution = [NSString stringWithFormat:@"%dx%d", w, h];
+        v->audio = @"sound";
+        v->url = [NSString stringWithFormat:@"%@v%d", session, v->height];
+        FTPlaylist *p = [self playlist:[d objectForKey:@"address"] ext:@"ts"];
+        p->index = [[d objectForKey:@"index"] longLongValue];
+        [playlists setObject:p forKey:v->url];
+        [best setObject:v forKey:[NSNumber numberWithInt:v->height]];
+    }
+    NSArray *heights = [[best allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    @synchronized(self) {
+        _file = nil;
+        _variants = [best objectsForKeys:heights notFoundMarker:[NSNull null]];
+        _playlists = playlists;
+        _audioNames = [NSMutableDictionary dictionaryWithObject:sound forKey:@"sound"];
+    }
+    return heights;
+}
+
 - (void)open:(NSString *)master completion:(void (^)(NSArray *, NSError *))block {
     NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:master]];
     [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
@@ -322,8 +400,7 @@ static NSDictionary *FTAttributes(NSString *line) {
             NSArray *wh = [v->resolution componentsSeparatedByString:@"x"];
             if ([wh count] != 2 || [v->codecs rangeOfString:@"avc1"].location == NSNotFound) continue;
             int w = [[wh objectAtIndex:0] intValue], h = [[wh objectAtIndex:1] intValue];
-            // The A4 decodes H.264 up to 1280x720 at 30 fps.
-            if ((long)w * h > 1280 * 720 || MAX(w, h) > 1280 || ((long)w * h > 860 * 484 && v->fps > 31)) continue;
+            if (![FTProxy canPlayWidth:w height:h fps:v->fps]) continue;
             v->height = MIN(w, h);
             FTVariant *old = [best objectForKey:[NSNumber numberWithInt:v->height]];
             // The same picture comes with two audio qualities: keep the better one.
@@ -380,11 +457,46 @@ static NSDictionary *FTAttributes(NSString *line) {
     return m;
 }
 
+// Reads the index of an MP4 file, once. Blocks the calling thread.
+- (BOOL)loadTrack:(FTPlaylist *)p {
+    @synchronized(p) {
+        for (int attempt = 0; attempt < 3 && !p->track; attempt++) @autoreleasepool {
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:p->url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+            [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
+            [r setValue:[NSString stringWithFormat:@"bytes=0-%lld", p->index - 1] forHTTPHeaderField:@"Range"];
+            [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
+                if (d && status == 206) p->track = TrackOpen([d bytes], [d length]);
+                if (!p->track) NSLog(@"FiveTube: index %d", (int)status);
+                dispatch_semaphore_signal(sem);
+            }];
+            dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+        }
+        return p->track != NULL;
+    }
+}
+
+- (NSString *)playlistOfTrack:(FTPlaylist *)p name:(NSString *)name {
+    if (![self loadTrack:p]) return nil;
+    NSMutableString *list = [NSMutableString string];
+    double longest = 1;
+    for (int i = 0; i < TrackCount(p->track); i++) @autoreleasepool {
+        uint64_t offset;
+        uint32_t size;
+        double duration;
+        TrackPart(p->track, i, &offset, &size, &duration);
+        longest = MAX(longest, duration);
+        [list appendFormat:@"#EXTINF:%.3f,\n/%@/s/%@/%d.%@\n", duration, _token, name, i, p->ext];
+    }
+    return [NSString stringWithFormat:@"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n%@#EXT-X-ENDLIST\n", (int)ceil(longest), list];
+}
+
 // Downloads a media playlist and points its segments at this server. Blocks the calling thread.
 - (NSString *)mediaPlaylist:(NSString *)name {
     FTPlaylist *p;
     @synchronized(self) { p = [_playlists objectForKey:name]; }
     if (!p) return nil;
+    if (p->index) return [self playlistOfTrack:p name:name];
     __block NSString *text = nil;
     for (int attempt = 0; attempt < 3 && !text; attempt++) {
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
