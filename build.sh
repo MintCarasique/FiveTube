@@ -57,7 +57,7 @@ stub() {
 tbd-version: 4
 targets: [ armv7-ios ]
 install-name: '$2'
-current-version: 1
+current-version: $4
 compatibility-version: 1
 exports:
   - targets: [ armv7-ios ]
@@ -65,11 +65,14 @@ exports:
 ...
 TBD
 }
-stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, _exit'
-stub objc /usr/lib/libobjc.A.dylib '_objc_msgSend'
+stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, _exit' 161.1
+stub objc /usr/lib/libobjc.A.dylib '_objc_msgSend' 228
 LIBS=(build/stubs/System.tbd build/stubs/objc.tbd)
-for f in Foundation CoreFoundation UIKit CoreGraphics QuartzCore AVFoundation CoreMedia MediaPlayer Security; do
-    stub $f /System/Library/Frameworks/$f.framework/$f "_FTStub_$f"
+# The versions in iOS 5.1. UIKit reads its own from the app: with a smaller one it treats the app as made for
+# the first iPhone, with sheets over the whole screen and narrow tables.
+for f in Foundation:890.1 CoreFoundation:690.1 UIKit:1700 CoreGraphics:600 QuartzCore:1.7 AVFoundation:2 CoreMedia:1 MediaPlayer:1 Security:1; do
+    v=${f#*:} f=${f%:*}
+    stub $f /System/Library/Frameworks/$f.framework/$f "_FTStub_$f" $v
     LIBS+=("build/stubs/$f.tbd")
 done
 ld -arch armv7 -platform_version ios 5.0 6.0 -e start -undefined dynamic_lookup -dead_strip -headerpad 0x200 \
