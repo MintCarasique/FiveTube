@@ -43,7 +43,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _controls.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35f];
     [self addSubview:_controls];
     _playButton = [FTButton icon:FTIconPlay label:nil target:self action:@selector(toggle)];
-    _playButton.accessibilityLabel = FTStr(@"Play or pause");
+    _playButton.accessibilityLabel = FTStr(@"Play");
     _back10 = [FTButton icon:FTIconRewind label:nil target:self action:@selector(skipBack)];
     _back10.accessibilityLabel = FTStr(@"Back 10 seconds");
     _forward10 = [FTButton icon:FTIconForward label:nil target:self action:@selector(skipForward)];
@@ -55,6 +55,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     [_slider setMinimumTrackImage:[FTSkin track:YES] forState:UIControlStateNormal];
     [_slider setMaximumTrackImage:[FTSkin track:NO] forState:UIControlStateNormal];
     [_slider setThumbImage:[FTSkin knob] forState:UIControlStateNormal];
+    _slider.accessibilityLabel = FTStr(@"Playback position");
     [_slider addTarget:self action:@selector(dragBegan) forControlEvents:UIControlEventTouchDown];
     [_slider addTarget:self action:@selector(dragMoved) forControlEvents:UIControlEventValueChanged];
     [_slider addTarget:self action:@selector(dragEnded) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
@@ -81,11 +82,12 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _retry.filled = YES;
     _retry.hidden = YES;
     [self addSubview:_retry];
-    self.hasCaptions = NO;
+    self.hasCaptions = self.hasQualities = NO;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(voiceOverChanged) name:UIAccessibilityVoiceOverStatusChanged object:nil];
     return self;
 }
 
-- (void)dealloc { [self stop]; }
+- (void)dealloc { [self stop]; [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -172,7 +174,8 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     [_item removeObserver:self forKeyPath:@"status"];
     [_item removeObserver:self forKeyPath:@"playbackLikelyToKeepUp"];
     [_item removeObserver:self forKeyPath:@"playbackBufferEmpty"];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:_item];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemFailedToPlayToEndTimeNotification object:_item];
     [_layer setPlayer:nil];
     [_player replaceCurrentItemWithPlayerItem:nil];
     _item = nil;
@@ -211,17 +214,21 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _retry.hidden = NO;
 }
 
+- (void)showPlaying:(BOOL)playing {
+    _playButton.icon = playing ? FTIconPause : FTIconPlay;
+    _playButton.accessibilityLabel = playing ? FTStr(@"Pause") : FTStr(@"Play");
+}
 - (void)play {
     _wantsPlay = YES;
     [_player play];
-    _playButton.icon = FTIconPause;
+    [self showPlaying:YES];
     [self hideSoon];
 }
 - (void)pause {
     _wantsPlay = NO;
     [_player pause];
     [_spinner stopAnimating];
-    _playButton.icon = FTIconPlay;
+    [self showPlaying:NO];
     [self showControls:YES];
 }
 - (void)toggle {
@@ -267,7 +274,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 
 - (void)ended {
     _wantsPlay = NO;
-    _playButton.icon = FTIconPlay;
+    [self showPlaying:NO];
     [self showControls:YES];
     [_delegate playerDidFinish:self];
 }
@@ -333,10 +340,19 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 #pragma mark Controls
 
 - (void)setHasCaptions:(BOOL)h { _hasCaptions = h; _cc.hidden = !h; [self setNeedsLayout]; }
-- (void)setFullscreen:(BOOL)f { _fullscreen = f; _full.icon = f ? FTIconShrink : FTIconExpand; [self setNeedsLayout]; }
+- (void)setHasQualities:(BOOL)h { _hasQualities = h; _quality.hidden = !h; [self setNeedsLayout]; }
+- (void)setFullscreen:(BOOL)f {
+    _fullscreen = f;
+    _full.icon = f ? FTIconShrink : FTIconExpand;
+    _full.accessibilityLabel = f ? FTStr(@"Exit full screen") : FTStr(@"Full screen");
+    [self setNeedsLayout];
+}
 - (void)setLive:(BOOL)live { _live = live; _slider.hidden = _back10.hidden = _forward10.hidden = live; }
 
+// VoiceOver reaches the video only through its controls, so for it they always stay.
+- (void)voiceOverChanged { if (UIAccessibilityIsVoiceOverRunning()) [self showControls:YES]; else [self hideSoon]; }
 - (void)showControls:(BOOL)show {
+    if (UIAccessibilityIsVoiceOverRunning()) show = YES;
     _hideToken++;
     _controls.hidden = !show;
     [_delegate player:self showsControls:show];

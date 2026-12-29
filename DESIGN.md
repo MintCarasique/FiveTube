@@ -273,7 +273,7 @@ Tactile but restrained: every control looks pressable, and none asks for attenti
 - **Red key:** the same key switched on, such as "Subscribed" or "Saved". Gradient #F7A59E, #E04A3F, then #C61E13, #E0453A; outline #6E0F08; text Chalk. The label changes together with the color.
 - **Pressed:** black at 28% over the key.
 - **Bar key:** 30 high in the navigation bar, steel, bold 12.
-- **Bare icon:** Chalk, without a key, only on the player. It turns Signal Red while pressed.
+- **Bare icon:** Chalk, without a key, only on the player. It turns Signal Red while pressed. A soft black shadow (`0 1px 3px` at 90%) is drawn into the icon, so it stays visible on a bright picture.
 - `FTSkin` can also draw a graphite key. No screen uses it.
 
 Keys have no disabled style. An action that is not available is hidden, such as the ratings without an account.
@@ -296,7 +296,7 @@ A photo print with its caption, used for videos, channels and playlists.
 
 ### Section Heading
 
-Chalk text on fabric over a red stitched seam, both inset 20.
+Chalk text on fabric over a red stitched seam, both inset 20. The line about a channel at the top of its page is not a heading: regular 14, in a row 32 high, without the seam.
 
 ### Sheets and Lists
 
@@ -323,7 +323,7 @@ The signature surface: black, inside a dark bezel with a thin light edge.
 
 ### Motion
 
-System transitions only: push, popover, status bar fade. The one custom animation is the splash, which stays for 0.8 seconds and fades over 0.4.
+System transitions only: push, popover, status bar fade. The one custom animation is the splash, which starts to fade as soon as the first screen is ready and takes 0.4 seconds.
 
 ## Do's and Don'ts
 
@@ -336,7 +336,9 @@ System transitions only: push, popover, status bar fade. The one custom animatio
 - **Do** draw a new surface once, cache it, and keep it opaque if it scrolls.
 - **Do** change the label as well as the color when a key switches on.
 - **Do** keep touch areas at 44×44 or more, even when the key drawn is smaller.
-- **Do** give every icon-only control a VoiceOver label.
+- **Do** give every icon-only control a VoiceOver label that follows its state ("Play" or "Pause"), and mark a key that is on as selected.
+- **Do** keep the player's controls on the screen while VoiceOver is running.
+- **Do** put a changed key back and say so when YouTube refuses the change.
 - **Do** say in one plain sentence what is empty or went wrong, with "Try Again" where trying again can help.
 
 ### Don't:

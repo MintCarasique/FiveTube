@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-28T20:01:06Z",
+  "generatedAt": "2026-12-29T12:59:08Z",
   "title": "Design System: FiveTube",
   "extensions": {
     "colorMeta": {
@@ -351,7 +351,7 @@
     "motion": [
       {
         "name": "splash-fade",
-        "value": "0.4s ease-in-out 0.8s",
+        "value": "0.4s ease-in-out",
         "purpose": "The launch image fades to the first screen."
       },
       {
@@ -495,7 +495,9 @@
       "**Do** draw a new surface once, cache it, and keep it opaque if it scrolls.",
       "**Do** change the label as well as the color when a key switches on.",
       "**Do** keep touch areas at 44×44 or more, even when the key drawn is smaller.",
-      "**Do** give every icon-only control a VoiceOver label.",
+      "**Do** give every icon-only control a VoiceOver label that follows its state (\"Play\" or \"Pause\"), and mark a key that is on as selected.",
+      "**Do** keep the player's controls on the screen while VoiceOver is running.",
+      "**Do** put a changed key back and say so when YouTube refuses the change.",
       "**Do** say in one plain sentence what is empty or went wrong, with \"Try Again\" where trying again can help."
     ],
     "donts": [
@@ -513,6 +515,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "b525bb83b66ce585ce966d3a178c98ed05cb989280d1e741440a81b8f0d80467"
+    "digest": "3128e7e48eab61975c50e84878a32dd97e332f1be17ee54a8d612e70e3ed2d04"
   }
 }

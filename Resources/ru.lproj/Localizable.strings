@@ -1,4 +1,4 @@
-"YouTube answered with error %d." = "YouTube ответил ошибкой %d.";
+"YouTube did not accept the request (error %d). Try again later." = "YouTube не принял запрос (ошибка %d). Попробуйте позже.";
 "This video has no stream that plays on iOS 5." = "Для этого видео нет потока, который играет на iOS 5.";
 "Could not prepare the sign-in. Check your internet connection and try again." = "Не удалось получить параметры входа. Проверьте интернет и попробуйте ещё раз.";
 "YouTube did not provide a sign-in code." = "YouTube не выдал код для входа.";
@@ -52,10 +52,13 @@
 "Up to 480p" = "До 480p";
 "Up to 720p" = "До 720p";
 "Watching Now" = "Сейчас смотрят";
-"Play or pause" = "Воспроизведение";
+"Play" = "Воспроизвести";
+"Pause" = "Пауза";
+"Playback position" = "Место в видео";
 "Back 10 seconds" = "Назад на 10 секунд";
 "Forward 10 seconds" = "Вперёд на 10 секунд";
 "Full screen" = "На весь экран";
+"Exit full screen" = "Выйти из полного экрана";
 "Subtitles" = "Субтитры";
 "Could not play the video. %@" = "Не удалось воспроизвести видео. %@";
 "The connection was lost." = "Соединение прервалось.";
@@ -71,3 +74,13 @@
 "Sign-in failed: %@" = "Ошибка входа: %@";
 "Preparing videos that need your account. This takes about half a minute and is repeated only when YouTube updates its player." = "Готовим видео, для которых нужен аккаунт. Это займёт около полуминуты и повторится, только когда YouTube обновит свой плеер.";
 "YouTube does not give this video to the iPad now. Try again later." = "Сейчас YouTube не отдаёт это видео на iPad. Попробуйте позже.";
+"OK" = "OK";
+"Watched %d percent" = "Просмотрено процентов: %d";
+"Could not refresh" = "Не удалось обновить";
+"Could not subscribe" = "Не удалось подписаться";
+"Could not unsubscribe" = "Не удалось отменить подписку";
+"Could not save your rating" = "Не удалось сохранить оценку";
+"Recent Searches" = "Недавние запросы";
+"Touch and hold a video to remove it." = "Чтобы убрать видео, нажмите и удерживайте его.";
+"Remove from History" = "Убрать из истории";
+"Remove from Saved" = "Убрать из сохранённого";

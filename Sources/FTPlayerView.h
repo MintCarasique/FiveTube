@@ -18,6 +18,7 @@
 @property (nonatomic) BOOL live;
 @property (nonatomic) BOOL fullscreen;
 @property (nonatomic) BOOL hasCaptions;
+@property (nonatomic) BOOL hasQualities;           // the list of qualities is known
 @property (nonatomic, strong) NSArray *cues;       // subtitles, nil when off
 @property (nonatomic, readonly) BOOL playing;
 @property (nonatomic, readonly) UIView *qualityButton, *captionsButton;

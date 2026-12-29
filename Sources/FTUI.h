@@ -38,6 +38,7 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 
 @interface FTHeaderCell : UITableViewCell
 @property (nonatomic, copy) NSString *title;
+@property (nonatomic) BOOL plain;       // a line about the page: small, without the seam
 @end
 
 // Choices in a system popover, confirmations in a system action sheet. Both point at the control that opened them.
@@ -46,6 +47,9 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
           choose:(void (^)(NSInteger index))block closed:(void (^)(void))closed;
 + (void)confirmFrom:(UIView *)anchor title:(NSString *)title button:(NSString *)button action:(void (^)(void))block;
 @end
+
+// A plain message with one button, for an action that failed.
+void FTTell(NSString *title, NSString *text);
 
 UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color);
 UILabel *FTLabel(CGFloat size, BOOL bold, UIColor *color);

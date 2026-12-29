@@ -16,8 +16,9 @@ extern NSString *const FTUserAgentPlayer;
 + (void)stream:(NSString *)videoId preparing:(dispatch_block_t)preparing completion:(void (^)(FTStream *stream, NSError *error))block;
 + (void)captions:(NSString *)url completion:(void (^)(NSArray *cues))block;   // {s, e, t}
 + (void)accountName:(void (^)(NSString *name))block;
-+ (void)rate:(NSString *)action video:(NSString *)videoId;                    // like, dislike, removelike
-+ (void)setSubscribed:(BOOL)on channel:(NSString *)channelId;
+// action: like, dislike, removelike. The error is nil when YouTube has accepted the change.
++ (void)rate:(NSString *)action video:(NSString *)videoId completion:(void (^)(NSError *error))block;
++ (void)setSubscribed:(BOOL)on channel:(NSString *)channelId completion:(void (^)(NSError *error))block;
 // Account watch history.
 + (void)trackingFor:(NSString *)videoId completion:(void (^)(NSString *playbackURL, NSString *watchtimeURL))block;
 + (void)ping:(NSString *)url;

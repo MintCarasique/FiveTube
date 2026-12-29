@@ -8,6 +8,8 @@
 #import "FTWatchVC.h"
 #import <QuartzCore/QuartzCore.h>
 
+NSString *const FTShortsChanged = @"FTShortsChanged";
+
 NSDictionary *FTTextLook(CGFloat size, BOOL white) {
     return [NSDictionary dictionaryWithObjectsAndKeys:[UIFont boldSystemFontOfSize:size], UITextAttributeFont,
             white ? [UIColor whiteColor] : [FTTheme text], UITextAttributeTextColor,
@@ -52,8 +54,14 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     BOOL _stale;
     UIActivityIndicatorView *_spinner;
     UILabel *_message;
-    FTButton *_retry;
-    UIBarButtonItem *_subscribe;
+    FTButton *_retry, *_signIn;
+    UIBarButtonItem *_subscribe, *_refresh, *_busy;
+    BOOL _asked;                    // the user pressed "Refresh" and expects an answer
+    BOOL _hasLine;                  // the first row is the line about the channel
+    UIView *_more;                  // below the last row while more can be loaded
+    UIActivityIndicatorView *_moreSpinner;
+    FTButton *_moreRetry;
+    UILabel *_hint;
 }
 @end
 
@@ -81,6 +89,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         NSNotificationCenter *n = [NSNotificationCenter defaultCenter];
         [n addObserver:self selector:@selector(authChanged:) name:FTAuthChanged object:nil];
         [n addObserver:self selector:@selector(storeChanged) name:FTStoreChanged object:nil];
+        [n addObserver:self selector:@selector(shortsChanged) name:FTShortsChanged object:nil];
     }
     return self;
 }
@@ -99,6 +108,9 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _rows = nil;
 }
 
+// Kept on the iPad: always up to date, nothing to refresh.
+- (BOOL)isLocal { return _kind == FTFeedSaved || (![FTAuth shared].signedIn && (_kind == FTFeedHistory || _kind == FTFeedSubscriptions)); }
+- (BOOL)canRefresh { return ![self isChannel] && ![self isLocal]; }
 - (BOOL)isChannel { return _kind == FTFeedRemote && [_browseId hasPrefix:@"UC"]; }
 
 - (void)viewDidLoad {
@@ -119,15 +131,64 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _retry.filled = YES;
     _retry.hidden = YES;
     [self.view addSubview:_retry];
+    _signIn = [FTButton icon:FTIconPerson label:FTStr(@"Sign In with a Code") target:self action:@selector(tapSignIn)];
+    _signIn.filled = YES;
+    _signIn.hidden = YES;
+    [self.view addSubview:_signIn];
+    [self makeFooters];
     if ([self isChannel]) {
         _subscribe = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStyleBordered target:self action:@selector(toggleSubscription)];
         self.navigationItem.rightBarButtonItem = _subscribe;
         [self updateSubscribe];
     } else {
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:FTStr(@"Refresh") style:UIBarButtonItemStyleBordered target:self action:@selector(reload)];
+        _refresh = [[UIBarButtonItem alloc] initWithTitle:FTStr(@"Refresh") style:UIBarButtonItemStyleBordered target:self action:@selector(tapRefresh)];
+        UIView *place = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 70, 30)];
+        UIActivityIndicatorView *wheel = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+        wheel.center = CGPointMake(35, 15);
+        [wheel startAnimating];
+        [place addSubview:wheel];
+        _busy = [[UIBarButtonItem alloc] initWithCustomView:place];
+        [self updateRefresh];
     }
     _columns = 0;
     if (_page) [self show]; else if (!_loading) [self reload]; else [_spinner startAnimating];
+}
+
+- (void)makeFooters {
+    _more = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 60)];
+    UIViewAutoresizing middle = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    _moreSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+    _moreSpinner.center = CGPointMake(160, 30);
+    _moreSpinner.autoresizingMask = middle;
+    _moreRetry = [FTButton icon:FTIconNone label:FTStr(@"Try Again") target:self action:@selector(tapMore)];
+    _moreRetry.filled = YES;
+    _moreRetry.hidden = YES;
+    _moreRetry.frame = CGRectMake(90, 8, 140, 44);
+    _moreRetry.autoresizingMask = middle;
+    [_more addSubview:_moreSpinner];
+    [_more addSubview:_moreRetry];
+    _hint = FTEngrave(FTLabel(14, NO, [FTTheme light]), NO);
+    _hint.text = FTStr(@"Touch and hold a video to remove it.");
+    _hint.textAlignment = FTAlignCenter;
+    _hint.frame = CGRectMake(0, 0, 320, 44);
+    [_table addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
+}
+
+// The wheel takes the place of "Refresh" while the page on the screen is being replaced.
+- (void)updateRefresh {
+    if (!_refresh) return;
+    UIBarButtonItem *item = ![self canRefresh] ? nil : _loading && _page ? _busy : _refresh;
+    if (self.navigationItem.rightBarButtonItem != item) self.navigationItem.rightBarButtonItem = item;
+}
+- (void)tapRefresh { _asked = YES; [self reload]; }
+
+- (void)tapSignIn {
+    for (UINavigationController *n in self.tabBarController.viewControllers) {
+        FTAccountVC *account = [n.viewControllers objectAtIndex:0];
+        if (![account isKindOfClass:[FTAccountVC class]]) continue;
+        self.tabBarController.selectedViewController = n;
+        [account signIn];
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -142,6 +203,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _spinner.center = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
     _message.frame = CGRectMake(60, CGRectGetMidY(r) - 80, r.size.width - 120, 80);
     _retry.frame = CGRectMake(CGRectGetMidX(r) - 70, CGRectGetMidY(r) + 16, 140, 44);
+    CGFloat w = [_signIn fittingWidth];
+    _signIn.frame = CGRectMake(floorf(CGRectGetMidX(r) - w / 2), CGRectGetMidY(r) + 16, w, 44);
     NSUInteger columns = r.size.width > 900 ? 4 : r.size.width > 600 ? 3 : 2;
     if (columns != _columns) { _columns = columns; [self buildRows]; }
 }
@@ -153,10 +216,10 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if (_kind == FTFeedHome || _kind == FTFeedSubscriptions || _kind == FTFeedHistory) { _page = nil; [self refreshWhenVisible]; }
 }
 - (void)storeChanged {
-    BOOL local = _kind == FTFeedSaved || (![FTAuth shared].signedIn && (_kind == FTFeedHistory || _kind == FTFeedSubscriptions));
-    if (local) [self refreshWhenVisible];
+    if ([self isLocal]) [self refreshWhenVisible];
     [self updateSubscribe];
 }
+- (void)shortsChanged { if (![self isLocal]) [self refreshWhenVisible]; }
 - (void)refreshWhenVisible {
     if ([self isViewLoaded] && self.view.window) [self reload]; else _stale = YES;
 }
@@ -170,13 +233,17 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     }
     [self show];
     _message.text = [items count] ? nil : empty;
+    _signIn.hidden = [items count] || _kind != FTFeedSubscriptions;
 }
 
 - (void)reload {
     NSUInteger request = ++_request;
     _loading = NO;
     _message.text = nil;
-    _retry.hidden = YES;
+    _retry.hidden = _signIn.hidden = YES;
+    [_moreSpinner stopAnimating];
+    _moreRetry.hidden = YES;
+    if (!_page) [self buildRows];       // nothing old under the wheel or a message
     BOOL signedIn = [FTAuth shared].signedIn;
     NSString *browse = _browseId;
     switch (_kind) {
@@ -189,11 +256,12 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
             if (!signedIn) { [self showLocal:[FTStore shared].channels empty:FTStr(@"Subscribe to channels on their pages, or sign in to see your subscriptions.")]; return; }
             browse = @"FEsubscriptions"; break;
         case FTFeedHome:
-            if (!signedIn) { _page = nil; [self loadHome:[NSArray arrayWithObjects:@"FEtopics_music", @"FEtopics_gaming", @"FEtopics_sports", nil] request:request]; return; }
+            if (!signedIn) { [self loadHome:[NSArray arrayWithObjects:@"FEtopics_music", @"FEtopics_gaming", @"FEtopics_sports", nil] into:nil request:request]; return; }
             browse = @"FEtopics"; break;
     }
     _loading = YES;
     if (!_page) [_spinner startAnimating];
+    [self updateRefresh];
     [FTAPI browse:browse completion:^(FTPage *page, NSError *e) {
         if (request != self->_request) return;
         [self finish:page error:e];
@@ -201,13 +269,13 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 
 // Without an account YouTube's own home feed is empty, so build one from its public sections.
-- (void)loadHome:(NSArray *)feeds request:(NSUInteger)request {
-    if (![feeds count]) { _loading = NO; return; }
+- (void)loadHome:(NSArray *)feeds into:(FTPage *)begun request:(NSUInteger)request {
     _loading = YES;
     if (!_page) [_spinner startAnimating];
+    [self updateRefresh];
     [FTAPI browse:[feeds objectAtIndex:0] completion:^(FTPage *page, NSError *e) {
         if (request != self->_request) return;
-        FTPage *all = self->_page;
+        FTPage *all = begun;
         if (page) {
             if (!all) {
                 all = [[FTPage alloc] init];
@@ -233,7 +301,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         }
         BOOL last = [feeds count] == 1;
         if ([all.shelves count] || last) [self finish:all error:e];
-        if (!last) [self loadHome:[feeds subarrayWithRange:NSMakeRange(1, [feeds count] - 1)] request:request];
+        if (!last) [self loadHome:[feeds subarrayWithRange:NSMakeRange(1, [feeds count] - 1)] into:all request:request];
     }];
 }
 
@@ -247,38 +315,68 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     } else if (!_page) {
         _message.text = [error localizedDescription];
         _retry.hidden = NO;
+    } else if (_asked) {
+        FTTell(FTStr(@"Could not refresh"), [error localizedDescription]);
     }
+    _asked = NO;
+    [self updateRefresh];
 }
 
 - (void)loadMore {
-    if (_loading || !_page.continuation) return;
+    if (_loading || !_page.continuation || !_moreRetry.hidden) return;
     _loading = YES;
+    [_moreSpinner startAnimating];
     NSUInteger request = _request;
     FTPage *page = _page;
     [FTAPI more:page.continuation search:_search completion:^(FTPage *next, NSError *e) {
         if (request != self->_request) return;
         self->_loading = NO;
-        if (!next) return;      // tried again on the next scroll
+        [self->_moreSpinner stopAnimating];
+        if (!next) { self->_moreRetry.hidden = NO; return; }
+        NSUInteger before = [self->_rows count];
         [page append:next];
         [self buildRows];
+        if ([self->_rows count] > before) [self fillScreen];
     }];
 }
+
+// A short first page cannot be scrolled, so nothing else would ask for the next one.
+- (void)fillScreen {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([self->_rows count] && CGRectGetMaxY([self->_table rectForSection:0]) < self->_table.bounds.size.height) [self loadMore];
+    });
+}
+
+- (void)tapMore { _moreRetry.hidden = YES; [self loadMore]; }
 
 #pragma mark Display
 
 - (void)show {
     [_spinner stopAnimating];
+    if ([self isChannel]) [[FTStore shared] refreshChannel:_browseId title:_page.title thumb:_page.avatar];
     if ([self.heading length] == 0 || [self isChannel]) if (_page.title) self.heading = _page.title;
     [self updateSubscribe];
+    [self updateRefresh];
+    [_moreSpinner stopAnimating];
+    _moreRetry.hidden = YES;
     [self.view setNeedsLayout];
     [self buildRows];
+    [self fillScreen];
 }
 
 - (void)buildRows {
     if (!_columns) return;
     NSMutableArray *rows = [NSMutableArray array];
-    if ([self isChannel] && [_page.subtitle length]) [rows addObject:_page.subtitle];
-    for (FTShelf *s in _page.shelves) {
+    _hasLine = [self isChannel] && [_page.subtitle length];
+    if (_hasLine) [rows addObject:_page.subtitle];
+    NSArray *shelves = _page.shelves;
+    if (_search && [shelves count] > 1) {
+        // Every next page of a search comes as a shelf that repeats the query. Show one grid.
+        FTShelf *all = [[FTShelf alloc] init];
+        for (FTShelf *s in shelves) [all.items addObjectsFromArray:s.items];
+        shelves = [NSArray arrayWithObject:all];
+    }
+    for (FTShelf *s in shelves) {
         if ([s.title length]) [rows addObject:s.title];
         NSUInteger n = [s.items count];
         // The home page only samples its sections, so it ends them with a full row.
@@ -287,13 +385,16 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
             [rows addObject:[s.items subarrayWithRange:NSMakeRange(i, MIN(_columns, n - i))]];
     }
     _rows = rows;
+    BOOL removable = [rows count] && [self isLocal] && _kind != FTFeedSubscriptions;
+    UIView *footer = _page.continuation ? _more : removable ? _hint : nil;
+    if (_table.tableFooterView != footer) _table.tableFooterView = footer;
     [_table reloadData];
 }
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)[_rows count]; }
 
 - (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip {
-    if ([[_rows objectAtIndex:(NSUInteger)ip.row] isKindOfClass:[NSString class]]) return 54;
+    if ([[_rows objectAtIndex:(NSUInteger)ip.row] isKindOfClass:[NSString class]]) return _hasLine && ip.row == 0 ? 32 : 54;
     CGFloat w = floorf((t.bounds.size.width - 28 - 8 * (_columns - 1)) / _columns);
     return [FTCard heightForWidth:w];
 }
@@ -302,6 +403,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     id row = [_rows objectAtIndex:(NSUInteger)ip.row];
     if ([row isKindOfClass:[NSString class]]) {
         FTHeaderCell *c = [t dequeueReusableCellWithIdentifier:@"h"] ?: [[FTHeaderCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"h"];
+        c.plain = _hasLine && ip.row == 0;
         c.title = row;
         return c;
     }
@@ -318,6 +420,19 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 
 - (void)cardTapped:(FTCard *)card { [self openItem:card.item]; }
+
+- (void)held:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan || ![self isLocal] || _kind == FTFeedSubscriptions) return;
+    UIView *v = [_table hitTest:[g locationInView:_table] withEvent:nil];
+    while (v && ![v isKindOfClass:[FTCard class]]) v = v.superview;
+    FTItem *item = [(FTCard *)v item];
+    if (!item) return;
+    BOOL saved = _kind == FTFeedSaved;
+    [FTMenu confirmFrom:v title:item.title button:saved ? FTStr(@"Remove from Saved") : FTStr(@"Remove from History") action:^{
+        if (!saved) [[FTStore shared] forget:item.itemId];
+        else if ([[FTStore shared] isSaved:item.itemId]) [[FTStore shared] toggleSaved:item];
+    }];
+}
 
 - (void)scrollViewDidScroll:(UIScrollView *)s {
     if ([_rows count] && s.contentOffset.y > s.contentSize.height - s.bounds.size.height * 2) [self loadMore];
@@ -340,7 +455,13 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     c.title = self.heading;
     c.thumb = _page.avatar;
     [[FTStore shared] toggleChannel:c];
-    if ([FTAuth shared].signedIn) [FTAPI setSubscribed:[[FTStore shared] isSubscribed:_browseId] channel:_browseId];
+    if (![FTAuth shared].signedIn) return;
+    BOOL on = [[FTStore shared] isSubscribed:c.itemId];
+    [FTAPI setSubscribed:on channel:c.itemId completion:^(NSError *e) {
+        if (!e || [[FTStore shared] isSubscribed:c.itemId] != on) return;
+        [[FTStore shared] toggleChannel:c];     // YouTube refused: back to the state it still has
+        FTTell(on ? FTStr(@"Could not subscribe") : FTStr(@"Could not unsubscribe"), [e localizedDescription]);
+    }];
 }
 @end
 
@@ -350,6 +471,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     UISegmentedControl *_segments;
     NSMutableDictionary *_pages;    // loaded sections by browse id
 }
+- (BOOL)canRefresh { return NO; }
+- (void)shortsChanged { _pages = nil; [super shortsChanged]; }
 static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"FEtopics_news", @"FEtopics_sports"};
 
 - (void)viewDidLoad {
@@ -380,6 +503,8 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     _loading = NO;
     _message.text = nil;
     _retry.hidden = YES;
+    [_moreSpinner stopAnimating];
+    _moreRetry.hidden = YES;
     [self buildRows];
     if (_page) [_spinner stopAnimating]; else [self reload];
 }
@@ -391,7 +516,9 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     UISearchBar *_field;
     UITableView *_words;
     NSArray *_list;
+    BOOL _recent;                   // the list shows earlier searches, not suggestions
     NSUInteger _typed;
+    NSString *_shown;               // the query whose results lie under the list
 }
 @end
 
@@ -421,7 +548,11 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 @implementation FTSearchVC {
     FTResultsVC *_results;
 }
-- (void)dealloc { _words.delegate = nil; _words.dataSource = nil; _field.delegate = nil; }
+- (id)init {
+    if ((self = [super init])) [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardMoved:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    return self;
+}
+- (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; _words.delegate = nil; _words.dataSource = nil; _field.delegate = nil; }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -449,7 +580,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     _words.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
     _words.separatorColor = [FTTheme line];
     [self.view addSubview:_words];
-    _list = [[FTStore shared] recentSearches];
+    [self listRecent];
     _words.hidden = [_field.text length] > 0;
 }
 - (void)viewDidLayoutSubviews {
@@ -462,19 +593,42 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     if (![_field.text length]) [_field becomeFirstResponder];
 }
 
+- (void)listRecent {
+    _list = [[FTStore shared] recentSearches];
+    _recent = YES;
+    [_words reloadData];
+}
+// The last words can be scrolled out from under the keyboard.
+- (void)keyboardMoved:(NSNotification *)n {
+    if (![self isViewLoaded] || !self.view.window) return;
+    CGRect keys = [_words.superview convertRect:[[n.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+    CGRect covered = CGRectIntersection(_words.frame, keys);
+    UIEdgeInsets e = UIEdgeInsetsMake(0, 0, CGRectIsNull(covered) ? 0 : covered.size.height, 0);
+    _words.contentInset = e;
+    _words.scrollIndicatorInsets = e;
+}
+
+// Leaving the field without a new search brings back the results.
+- (void)searchBarTextDidEndEditing:(UISearchBar *)b {
+    if (!_shown) return;
+    _typed++;
+    _field.text = _shown;
+    _words.hidden = YES;
+}
 - (void)searchBarTextDidBeginEditing:(UISearchBar *)b { [self typing]; }
 - (void)searchBar:(UISearchBar *)b textDidChange:(NSString *)text { [self typing]; }
 - (void)typing {
     NSString *q = _field.text;
     NSUInteger typed = ++_typed;
     _words.hidden = NO;
-    if (![q length]) { _list = [[FTStore shared] recentSearches]; [_words reloadData]; return; }
+    if (![q length]) { [self listRecent]; return; }
     // One request per pause in typing, not per letter.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (typed != self->_typed) return;
         [FTAPI suggest:q completion:^(NSArray *words) {
             if (typed != self->_typed) return;
             self->_list = words;
+            self->_recent = NO;
             [self->_words reloadData];
         }];
     });
@@ -485,6 +639,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     q = [q stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     if (![q length]) return;
     _typed++;
+    _shown = q;
     _field.text = q;
     [_field resignFirstResponder];
     _words.hidden = YES;
@@ -493,6 +648,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 }
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)[_list count]; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return _recent && [_list count] ? FTStr(@"Recent Searches") : nil; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"w"];
     if (!c) {
@@ -559,11 +715,6 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     _background = [self toggle:@selector(tapBackground)];
     [self refresh];
 }
-- (void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];
-    if (_waiting) { [[FTAuth shared] cancel]; _waiting = NO; [self refresh]; }
-}
-
 - (void)refresh {
     BOOL in = [FTAuth shared].signedIn;
     if (in) _waiting = NO;
@@ -640,6 +791,12 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
         [FTMenu confirmFrom:cell.textLabel title:FTStr(@"The history and subscriptions of your account will disappear from this iPad but stay on YouTube.") button:FTStr(@"Sign Out") action:^{ [[FTAuth shared] signOut]; }];
         return;
     }
+    [self signIn];
+}
+
+// Goes on while other tabs are open: the code is being entered on another device.
+- (void)signIn {
+    if (_waiting || [FTAuth shared].signedIn) return;
     _waiting = YES;
     _status = FTStr(@"Getting a code…");
     _help = nil;
@@ -662,7 +819,10 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 }
 
 - (void)flip:(NSString *)key to:(BOOL)on { [[NSUserDefaults standardUserDefaults] setBool:on forKey:key]; }
-- (void)tapShorts { [self flip:@"showShorts" to:_shorts.on]; }
+- (void)tapShorts {
+    [self flip:@"showShorts" to:_shorts.on];
+    [[NSNotificationCenter defaultCenter] postNotificationName:FTShortsChanged object:nil];
+}
 - (void)tapBackground { [self flip:@"background" to:_background.on]; }
 - (void)tapQuality:(UIView *)anchor {
     int values[] = {0, 360, 480, 720};

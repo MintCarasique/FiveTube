@@ -60,6 +60,23 @@ UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color) {
     return i;
 }
 
+// A white icon that lies on the video itself: the shadow keeps it visible on a bright picture.
+static UIImage *ShadedIcon(FTIcon icon, CGFloat side, UIColor *color) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(side + 8, side + 8), NO, 0);
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 3, [[UIColor colorWithWhite:0 alpha:0.9f] CGColor]);
+    CGContextBeginTransparencyLayer(c, NULL);
+    FTDrawIcon(icon, CGRectMake(4, 4, side, side), color);
+    CGContextEndTransparencyLayer(c);
+    UIImage *i = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return i;
+}
+
+void FTTell(NSString *title, NSString *text) {
+    [[[UIAlertView alloc] initWithTitle:title message:text delegate:nil cancelButtonTitle:FTStr(@"OK") otherButtonTitles:nil] show];
+}
+
 #pragma mark Controls
 
 UILabel *FTLabel(CGFloat size, BOOL bold, UIColor *color) {
@@ -104,8 +121,15 @@ UITableView *FTTable(id owner, CGRect frame) {
     [self setTitleColor:ink forState:UIControlStateNormal];
     [self setTitleShadowColor:[UIColor colorWithWhite:_on ? 0 : 1 alpha:_on ? 0.5f : 0.7f] forState:UIControlStateNormal];
     self.titleLabel.shadowOffset = CGSizeMake(0, _on ? -1 : 1);
-    [self setImage:_icon ? FTIconImage(_icon, text ? 20 : 28, ink) : nil forState:UIControlStateNormal];
-    if (_icon && !_filled) [self setImage:FTIconImage(_icon, text ? 20 : 28, [FTTheme accent]) forState:UIControlStateHighlighted];
+    if (_icon && !_filled) {
+        [self setImage:ShadedIcon(_icon, 28, ink) forState:UIControlStateNormal];
+        [self setImage:ShadedIcon(_icon, 28, [FTTheme accent]) forState:UIControlStateHighlighted];
+    } else {
+        [self setImage:_icon ? FTIconImage(_icon, text ? 20 : 28, ink) : nil forState:UIControlStateNormal];
+        [self setImage:nil forState:UIControlStateHighlighted];
+    }
+    // Keeps a long label off the edges of the key.
+    self.contentEdgeInsets = text ? UIEdgeInsetsMake(0, 12, 0, 12) : UIEdgeInsetsZero;
     CGFloat gap = _icon && text ? 4 : 0;
     self.imageEdgeInsets = UIEdgeInsetsMake(0, -gap, 0, gap);
     self.titleEdgeInsets = UIEdgeInsetsMake(0, gap, 0, -gap);
@@ -114,6 +138,7 @@ UITableView *FTTable(id owner, CGRect frame) {
         [self setBackgroundImage:[FTSkin key:_on pressed:YES height:38] forState:UIControlStateHighlighted];
     }
     if (text) self.accessibilityLabel = _label;
+    self.accessibilityTraits = UIAccessibilityTraitButton | (_on ? UIAccessibilityTraitSelected : 0);
 }
 // The key is 38 points high, the area that takes the touch 44.
 - (CGRect)backgroundRectForBounds:(CGRect)b { return CGRectMake(0, floorf((b.size.height - 38) / 2), b.size.width, 38); }
@@ -388,7 +413,11 @@ static NSString *PicturePath(FTItem *i) {
 - (void)setItem:(FTItem *)item {
     if (_item == item) return;
     _item = item;
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", item.title ?: @"", item.byline ?: @""];
+    NSMutableArray *words = [NSMutableArray array];
+    for (NSString *s in [NSArray arrayWithObjects:item.title ?: @"", item.byline ?: @"", item.live ? FTStr(@"Live") : item.badge ?: @"", item.meta ?: @"", nil])
+        if ([s length]) [words addObject:s];
+    if (item.progress > 0.01f) [words addObject:[NSString stringWithFormat:FTStr(@"Watched %d percent"), (int)(MIN(1, item.progress) * 100)]];
+    self.accessibilityLabel = [words componentsJoinedByString:@", "];
     _made = CGSizeZero;
     [self setNeedsLayout];
 }
@@ -508,19 +537,20 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
 @end
 
 // Fabric, title and the seam under it, drawn once into one opaque layer.
-@interface FTHeaderView : UIView { @public NSString *_title; }
+@interface FTHeaderView : UIView { @public NSString *_title; BOOL _plain; }
 @end
 @implementation FTHeaderView
 - (void)drawRect:(CGRect)rect {
     CGRect b = self.bounds;
     [[FTSkin fabric] set];
     UIRectFill(b);
-    CGRect t = CGRectMake(20, b.size.height - 40, b.size.width - 40, 26);
-    UIFont *f = [UIFont boldSystemFontOfSize:19];
+    CGRect t = _plain ? CGRectMake(20, b.size.height - 24, b.size.width - 40, 20) : CGRectMake(20, b.size.height - 40, b.size.width - 40, 26);
+    UIFont *f = _plain ? [UIFont systemFontOfSize:14] : [UIFont boldSystemFontOfSize:19];
     [[UIColor colorWithWhite:0 alpha:0.75f] set];
     [_title drawInRect:CGRectOffset(t, 0, -1) withFont:f lineBreakMode:FTBreakTail];
     [[FTTheme light] set];
     [_title drawInRect:t withFont:f lineBreakMode:FTBreakTail];
+    if (_plain) return;
     UIBezierPath *seam = [UIBezierPath bezierPath];
     [seam moveToPoint:CGPointMake(20, b.size.height - 9)];
     [seam addLineToPoint:CGPointMake(b.size.width - 20, b.size.height - 9)];
@@ -546,6 +576,12 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
         [self.contentView addSubview:_view];
     }
     return self;
+}
+- (BOOL)plain { return _view->_plain; }
+- (void)setPlain:(BOOL)plain {
+    if (_view->_plain == plain) return;
+    _view->_plain = plain;
+    [_view setNeedsDisplay];
 }
 - (NSString *)title { return _view->_title; }
 - (void)setTitle:(NSString *)title {

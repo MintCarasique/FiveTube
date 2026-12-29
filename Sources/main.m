@@ -90,7 +90,7 @@ static UIImage *FTBarImage(UIImage *i) {
     splash.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     splash.clipsToBounds = YES;
     [view addSubview:splash];
-    [UIView animateWithDuration:0.4 delay:0.8 options:UIViewAnimationOptionAllowUserInteraction
+    [UIView animateWithDuration:0.4 delay:0 options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ splash.alpha = 0; } completion:^(BOOL finished) { [splash removeFromSuperview]; }];
 }
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)app {

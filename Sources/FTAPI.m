@@ -60,7 +60,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     [r setHTTPShouldHandleCookies:NO];
     [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
         id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
-        if (!e && (status != 200 || !j)) e = FTError([NSString stringWithFormat:FTStr(@"YouTube answered with error %d."), (int)status]);
+        if (!e && (status != 200 || !j)) e = FTError([NSString stringWithFormat:FTStr(@"YouTube did not accept the request (error %d). Try again later."), (int)status]);
         block(status == 200 ? j : nil, status, e);
     }];
 }
@@ -155,7 +155,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     id tracks = FTGet(j, @"captions.playerCaptionsTracklistRenderer.captionTracks");
     if ([tracks isKindOfClass:[NSArray class]]) for (id t in tracks) {
         NSString *url = FTGetString(t, @"baseUrl"), *name = FTText(FTGet(t, @"name")) ?: FTGetString(t, @"languageCode");
-        if (url && name) [caps addObject:[NSDictionary dictionaryWithObjectsAndKeys:url, @"url", name, @"name", nil]];
+        if (url && name) [caps addObject:[NSDictionary dictionaryWithObjectsAndKeys:url, @"url", name, @"name", FTGetString(t, @"languageCode") ?: name, @"language", nil]];
     }
     s.captions = caps;
     return s;
@@ -291,16 +291,16 @@ static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilitySt
     }];
 }
 
-+ (void)rate:(NSString *)action video:(NSString *)videoId {
++ (void)rate:(NSString *)action video:(NSString *)videoId completion:(void (^)(NSError *))block {
     [self tv:[@"like/" stringByAppendingString:action]
         body:[NSDictionary dictionaryWithObject:[NSDictionary dictionaryWithObject:videoId forKey:@"videoId"] forKey:@"target"]
-        mask:nil completion:^(id j, NSError *e) { if (e) NSLog(@"FiveTube: rate failed: %@", e); }];
+        mask:nil completion:^(id j, NSError *e) { FTMain(^{ block(e); }); }];
 }
 
-+ (void)setSubscribed:(BOOL)on channel:(NSString *)channelId {
++ (void)setSubscribed:(BOOL)on channel:(NSString *)channelId completion:(void (^)(NSError *))block {
     [self tv:on ? @"subscription/subscribe" : @"subscription/unsubscribe"
         body:[NSDictionary dictionaryWithObject:[NSArray arrayWithObject:channelId] forKey:@"channelIds"]
-        mask:nil completion:^(id j, NSError *e) { if (e) NSLog(@"FiveTube: subscribe failed: %@", e); }];
+        mask:nil completion:^(id j, NSError *e) { FTMain(^{ block(e); }); }];
 }
 
 + (void)trackingFor:(NSString *)videoId completion:(void (^)(NSString *, NSString *))block {

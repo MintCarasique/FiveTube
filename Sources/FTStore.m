@@ -79,6 +79,14 @@ NSString *const FTStoreChanged = @"FTStoreChanged";
 
 - (void)clearHistory { [[self list:@"history"] removeAllObjects]; [[self list:@"searches"] removeAllObjects]; [self write]; }
 
+- (void)forget:(NSString *)videoId {
+    NSMutableArray *h = [self list:@"history"];
+    NSUInteger i = [self indexOf:videoId in:h];
+    if (i == NSNotFound) return;
+    [h removeObjectAtIndex:i];
+    [self write];
+}
+
 - (void)toggle:(FTItem *)item in:(NSString *)key {
     if (!item.itemId || !item.title) return;
     NSMutableArray *l = [self list:key];
@@ -90,6 +98,20 @@ NSString *const FTStoreChanged = @"FTStoreChanged";
 - (void)toggleSaved:(FTItem *)item { [self toggle:item in:@"saved"]; }
 - (BOOL)isSubscribed:(NSString *)channelId { return [self indexOf:channelId in:[self list:@"channels"]] != NSNotFound; }
 - (void)toggleChannel:(FTItem *)channel { [self toggle:channel in:@"channels"]; }
+
+// The page of a video names several channels at once when they made it together, and shows no picture then.
+- (void)refreshChannel:(NSString *)channelId title:(NSString *)title thumb:(NSString *)thumb {
+    NSMutableArray *l = [self list:@"channels"];
+    NSUInteger i = [self indexOf:channelId in:l];
+    if (i == NSNotFound) return;
+    NSDictionary *old = [l objectAtIndex:i];
+    NSMutableDictionary *p = [NSMutableDictionary dictionaryWithDictionary:old];
+    if ([title length]) [p setObject:title forKey:@"title"];
+    if (thumb && ![p objectForKey:@"thumb"]) [p setObject:thumb forKey:@"thumb"];
+    if ([p isEqual:old]) return;
+    [l replaceObjectAtIndex:i withObject:p];
+    [self write];
+}
 
 - (NSArray *)recentSearches { return [NSArray arrayWithArray:[self list:@"searches"]]; }
 - (void)addSearch:(NSString *)query {

@@ -23,5 +23,8 @@ NSDictionary *FTTextLook(CGFloat size, BOOL white);
 @interface FTSearchVC : FTPageVC
 @end
 
+extern NSString *const FTShortsChanged;     // the setting; loaded feeds are out of date then
+
 @interface FTAccountVC : FTPageVC
+- (void)signIn;
 @end

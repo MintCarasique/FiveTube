@@ -212,7 +212,7 @@
     _reported = 0;
     _height = 0;
     [_player waiting];
-    _player.hasCaptions = NO;
+    _player.hasCaptions = _player.hasQualities = NO;
     _player.live = NO;
     [_details setContentOffset:CGPointZero];
     [self showInfo];
@@ -234,6 +234,7 @@
 - (void)loadStreamAt:(double)position {
     NSUInteger request = _request;
     [_player waiting];
+    _player.hasQualities = NO;
     [FTAPI stream:_item.itemId preparing:^{
         if (request == self->_request) [self->_player waitingFor:FTStr(@"Preparing videos that need your account. This takes about half a minute and is repeated only when YouTube updates its player.")];
     } completion:^(FTStream *stream, NSError *e) {
@@ -243,11 +244,13 @@
         self->_player.knownLength = stream.length;
         self->_player.live = stream.live;
         self->_player.hasCaptions = [stream.captions count] > 0;
+        [self showCaption:[self usualCaption]];
         [self showInfo];
         void (^opened)(NSArray *, NSError *) = ^(NSArray *heights, NSError *e2) {
             if (request != self->_request) return;
             if (!heights) { [self->_player fail:[e2 localizedDescription]]; return; }
             self->_heights = heights;
+            self->_player.hasQualities = YES;
             // The setting is an upper limit: take the best quality that fits under it.
             int limit = (int)[[NSUserDefaults standardUserDefaults] integerForKey:@"quality"];
             if (limit && !self->_height) {
@@ -353,16 +356,37 @@
 - (void)tapSubscribe {
     BOOL on = !_subscribe.on;
     FTItem *c = [self channelItem];
-    if ([[FTStore shared] isSubscribed:c.itemId] != on) [[FTStore shared] toggleChannel:c];
-    if ([FTAuth shared].signedIn) [FTAPI setSubscribed:on channel:c.itemId];
-    _info.subscribed = on;
+    FTWatchInfo *info = _info;
+    BOOL stored = [[FTStore shared] isSubscribed:c.itemId] != on;
+    if (stored) [[FTStore shared] toggleChannel:c];
+    info.subscribed = on;
     [self showInfo];
+    if (on && !c.thumb) [FTAPI browse:c.itemId completion:^(FTPage *page, NSError *e) {
+        [[FTStore shared] refreshChannel:c.itemId title:page.title thumb:page.avatar];
+    }];
+    if (![FTAuth shared].signedIn) return;
+    [FTAPI setSubscribed:on channel:c.itemId completion:^(NSError *e) {
+        if (!e || (info && info.subscribed != on)) return;
+        // YouTube refused: show the state it still has.
+        if (stored && [[FTStore shared] isSubscribed:c.itemId] == on) [[FTStore shared] toggleChannel:c];
+        info.subscribed = !on;
+        if (info == self->_info) [self showInfo];
+        FTTell(on ? FTStr(@"Could not subscribe") : FTStr(@"Could not unsubscribe"), [e localizedDescription]);
+    }];
 }
 - (void)setRating:(NSString *)status action:(NSString *)action {
-    BOOL off = [_info.likeStatus isEqualToString:status];
-    [FTAPI rate:off ? [@"remove" stringByAppendingString:action] : action video:_item.itemId];
-    _info.likeStatus = off ? @"INDIFFERENT" : status;
+    FTWatchInfo *info = _info;
+    NSString *before = info.likeStatus;
+    BOOL off = [before isEqualToString:status];
+    NSString *now = off ? @"INDIFFERENT" : status;
+    info.likeStatus = now;
     [self showInfo];
+    [FTAPI rate:off ? @"removelike" : action video:_item.itemId completion:^(NSError *e) {
+        if (!e || (info && ![info.likeStatus isEqualToString:now])) return;
+        info.likeStatus = before;
+        if (info == self->_info) [self showInfo];
+        FTTell(FTStr(@"Could not save your rating"), [e localizedDescription]);
+    }];
 }
 - (void)tapLike { [self setRating:@"LIKE" action:@"like"]; }
 - (void)tapDislike { [self setRating:@"DISLIKE" action:@"dislike"]; }
@@ -414,18 +438,32 @@
     } closed:^{ [player hideSoon]; }];
 }
 
+// Subtitles in the language chosen last time, for any video that has them.
+- (NSInteger)usualCaption {
+    NSString *language = [[NSUserDefaults standardUserDefaults] stringForKey:@"captions"];
+    if (language) for (NSUInteger i = 0; i < [_stream.captions count]; i++)
+        if ([[[_stream.captions objectAtIndex:i] objectForKey:@"language"] isEqual:language]) return (NSInteger)i;
+    return -1;
+}
+- (void)showCaption:(NSInteger)index {
+    _caption = index;
+    _player.cues = nil;
+    if (index < 0) return;
+    FTStream *stream = _stream;
+    [FTAPI captions:[[stream.captions objectAtIndex:(NSUInteger)index] objectForKey:@"url"] completion:^(NSArray *cues) {
+        if (stream == self->_stream && self->_caption == index) self->_player.cues = cues;
+    }];
+}
+
 - (void)playerDidTapCaptions:(FTPlayerView *)p {
     NSMutableArray *options = [NSMutableArray arrayWithObject:FTStr(@"Off")];
     for (NSDictionary *c in _stream.captions) [options addObject:[c objectForKey:@"name"]];
     __weak FTPlayerView *player = p;
     [FTMenu showFrom:p.captionsButton title:FTStr(@"Subtitles") options:options selected:_caption + 1 choose:^(NSInteger i) {
-        self->_caption = i - 1;
-        self->_player.cues = nil;
-        if (i == 0) return;
-        NSUInteger request = self->_request;
-        [FTAPI captions:[[self->_stream.captions objectAtIndex:(NSUInteger)i - 1] objectForKey:@"url"] completion:^(NSArray *cues) {
-            if (request == self->_request && self->_caption == i - 1) self->_player.cues = cues;
-        }];
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        if (i) [d setObject:[[self->_stream.captions objectAtIndex:(NSUInteger)i - 1] objectForKey:@"language"] forKey:@"captions"];
+        else [d removeObjectForKey:@"captions"];
+        [self showCaption:i - 1];
     } closed:^{ [player hideSoon]; }];
 }
 
