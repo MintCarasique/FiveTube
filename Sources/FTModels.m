@@ -34,7 +34,7 @@ static NSString *FTJoin(NSArray *parts) {
 - (BOOL)setType:(NSString *)type {
     if ([type rangeOfString:@"CHANNEL"].length) _kind = FTItemChannel;
     else if ([type rangeOfString:@"PLAYLIST"].length || [type rangeOfString:@"PODCAST"].length || [type rangeOfString:@"ALBUM"].length) _kind = FTItemPlaylist;
-    else if ([type rangeOfString:@"VIDEO"].length || [type rangeOfString:@"SHORT"].length) _kind = FTItemVideo;
+    else if ([type rangeOfString:@"VIDEO"].length || [type rangeOfString:@"SHORT"].length || [type hasSuffix:@"_MUSIC"]) _kind = FTItemVideo;
     else return NO;
     if ([type rangeOfString:@"SHORT"].length) _isShort = YES;
     return YES;
@@ -107,6 +107,8 @@ static NSString *FTJoin(NSArray *parts) {
             NSString *s = FTText(FTGet(p, @"text"));
             if (s) [parts addObject:s];
         }
+        // Search puts the channel, the views and the date into one row.
+        if (![lines count] && [parts count] > 1 && i.kind == FTItemVideo) { [lines addObject:[parts objectAtIndex:0]]; [parts removeObjectAtIndex:0]; }
         NSString *joined = FTJoin(parts);
         if (joined) [lines addObject:joined];
     }
