@@ -180,7 +180,7 @@ Cool slate and silver carry warm white paper, with a single red as the only satu
 
 - **Slate Fabric** (#4A5361): base of the woven 64×64 pattern behind every page. Alternating light and dark threads at 3–9% opacity are drawn over it.
 - **Photo Print** (#FBFAF6): the paper of video and channel cards.
-- **Sheet Paper** (#F4F1E9): the warmer paper for text: video details and search suggestions.
+- **Sheet Paper** (#F4F1E9): the warmer paper for text: video details.
 - **Paper Line** (#CFC9BB): separators on Sheet Paper.
 - **Graphite Ink** (#23272D): main text on paper, print, silver and steel.
 - **Pencil Grey** (#6C6F75): secondary text on paper and print.
@@ -223,7 +223,7 @@ The player shows its times at 13, the current one bold and the total regular, an
 
 ## Layout
 
-The app is built for one screen, 1024×768 points, in both orientations. Seven tabs hold the top level, the most the iPad guidelines advise. Each tab has its own navigation stack.
+The app is built for one screen, 1024×768 points, in both orientations. Four tabs hold the top level: Home, Explore, Subscriptions and Library, which joins history and saved videos. Each tab has its own navigation stack. Search and the account are not places but tools, so they sit in the navigation bar: the field in the right corner of every feed, the account key on the left of a tab's first page.
 
 - **Feed grid:** 3 columns in portrait and 4 in landscape (over 600 and over 900 points wide; 2 below that). Sides are 14 and the gap is 8. The card picture includes 4 points of shadow on each side, so the visible gap between prints is 16.
 - **Rows:** a section heading is 54 high. Card height follows from the 16:9 picture and is always even, so the fabric's threads line up from row to row. The home page ends each shelf with a full row.
@@ -272,7 +272,7 @@ Tactile but restrained: every control looks pressable, and none asks for attenti
 - **Steel key:** the default for an action. A four-stop gradient (#FFFFFF, #E3E6EA, then #C8CDD4, #DFE3E8) breaks sharply at half height, which makes the gloss. Outline Steel Edge, text Graphite Ink, 14 of padding on each side, icon at 20 before the label.
 - **Red key:** the same key switched on, such as "Subscribed" or "Saved". Gradient #F7A59E, #E04A3F, then #C61E13, #E0453A; outline #6E0F08; text Chalk. The label changes together with the color.
 - **Pressed:** black at 28% over the key.
-- **Bar key:** 30 high in the navigation bar, steel, bold 12.
+- **Bar key:** 30 high in the navigation bar, steel, bold 12. Refresh has an arrow at 20 instead of text, in a key 40 wide.
 - **Bare icon:** Chalk, without a key, only on the player. It turns Signal Red while pressed. A soft black shadow (`0 1px 3px` at 90%) is drawn into the icon, so it stays visible on a bright picture.
 - `FTSkin` can also draw a graphite key. No screen uses it.
 
@@ -280,7 +280,7 @@ Keys have no disabled style. An action that is not available is hidden, such as 
 
 ### Segmented Control
 
-A system control on the Explore page, 440×30, in the navigation bar in place of the title. Segments are steel; the chosen one is red with white text.
+A system control on the Explore (340×30) and Library (260×30) pages, in the navigation bar in place of the title. Segments are steel; the chosen one is red with white text.
 
 ### Cards
 
@@ -300,13 +300,14 @@ Chalk text on fabric over a red stitched seam, both inset 20. The line about a c
 
 ### Sheets and Lists
 
-The details sheet and search suggestions are Sheet Paper. Suggestions are 48 high, with Paper Line separators and the system's grey selection. Settings use the system's grouped table unchanged except for red switches.
+The details sheet is Sheet Paper. Settings use the system's grouped table unchanged except for red switches.
 
 ### Navigation
 
 - **Navigation bar:** 44 high, smooth silver, with a white line on top and a dark one (#5B616C) below. The title is Graphite Ink.
 - **Tab bar:** 49 high, black, with gloss over the upper half (#565C66 to #272B31). The selected icon is Signal Red with a soft red glow behind it.
-- **Search:** a system search bar set into the silver bar, 560 wide.
+- **Search:** a system search bar set into the right corner of the silver bar, 220 wide. Recent searches and suggestions open in a popover below it, results on a new page of the same tab.
+- **Account and settings:** a system form sheet with a "Done" key, over the page.
 
 ### Popovers and Action Sheets
 

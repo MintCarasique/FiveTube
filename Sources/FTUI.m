@@ -31,16 +31,15 @@ void FTDrawIcon(FTIcon icon, CGRect b, UIColor *color) {
         case FTIconGear: M(4, 7); L(20, 7); M(4, 17); L(20, 17); [p stroke]; [p removeAllPoints]; ARC(9, 7, 3, 0, 2); [p closePath]; M(18, 17); ARC(15, 17, 3, 0, 2); fill = YES; break;
         case FTIconCaptions: [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3, 5, 18, 14) cornerRadius:2]]; M(7, 11); L(11, 11); M(14, 11); L(17, 11); M(7, 15); L(9, 15); M(12, 15); L(17, 15); break;
         case FTIconHome: M(4, 11); L(12, 4); L(20, 11); M(6, 10); L(6, 20); L(18, 20); L(18, 10); break;
-        case FTIconSearch: ARC(10.5, 10.5, 6, 0, 2); M(15, 15); L(20, 20); break;
         case FTIconHeart: M(12, 20); [p addCurveToPoint:CGPointMake(12, 7) controlPoint1:CGPointMake(-2, 11) controlPoint2:CGPointMake(7, 0)];
             [p addCurveToPoint:CGPointMake(12, 20) controlPoint1:CGPointMake(17, 0) controlPoint2:CGPointMake(26, 11)]; break;
-        case FTIconClock: ARC(12, 12, 8, 0, 2); M(12, 7); L(12, 12); L(15.5, 14); break;
         case FTIconMusic: M(9, 17); L(9, 5); L(19, 4); L(19, 15); [p stroke]; [p removeAllPoints]; ARC(6.5, 17.5, 3, 0, 2); [p closePath]; M(19.5, 15.5); ARC(16.5, 15.5, 3, 0, 2); fill = YES; break;
         case FTIconGame: [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 7, 20, 11) cornerRadius:5]]; M(8, 10); L(8, 15); M(5.5, 12.5); L(10.5, 12.5); M(15, 11); L(15.1, 11); M(17.5, 14); L(17.6, 14); break;
         case FTIconNews: [p appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(4, 4, 16, 16)]]; M(8, 9); L(16, 9); M(8, 13); L(16, 13); M(8, 16.5); L(12, 16.5); break;
         case FTIconBall: ARC(12, 12, 8, 0, 2); M(4, 12); L(20, 12); M(12, 4); L(12, 20); break;
         case FTIconBookmark: M(6, 4); L(18, 4); L(18, 20); L(12, 15); L(6, 20); [p closePath]; break;
         case FTIconPerson: ARC(12, 8, 4, 0, 2); M(4, 20); [p addCurveToPoint:CGPointMake(20, 20) controlPoint1:CGPointMake(5, 13) controlPoint2:CGPointMake(19, 13)]; break;
+        case FTIconRefresh: ARC(12, 12, 7.5f, 0.1f, 1.84f); M(19.5, 4); L(19.5, 9); L(14.5, 9); break;
         case FTIconDislike: CGContextTranslateCTM(c, 24, 24); CGContextRotateCTM(c, (CGFloat)M_PI); // fall through
         case FTIconLike: [p appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(3, 10, 4, 10)]]; M(7, 11); L(12, 3); L(14, 5); L(13, 9); L(20, 9); L(18, 20); L(7, 20); break;
         case FTIconExplore: ARC(12, 12, 9, 0, 2); [p stroke]; [p removeAllPoints]; M(16.5, 7.5); L(13.5, 13.5); L(7.5, 16.5); L(10.5, 10.5); [p closePath]; fill = YES; break;

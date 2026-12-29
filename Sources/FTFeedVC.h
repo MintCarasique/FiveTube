@@ -7,24 +7,22 @@
 - (void)openItem:(FTItem *)item;
 @end
 
-// A grid of videos: a feed, a channel, a playlist or a local list.
+// A grid of videos: a feed, a channel, a playlist or a local list. Its bar has the search field, and on the first page of a tab the account.
 @interface FTFeedVC : FTPageVC
 + (FTFeedVC *)feed:(NSString *)browseId heading:(NSString *)heading;
 + (FTFeedVC *)home;
 + (FTFeedVC *)explore;        // music, games, news and sport behind a segmented control
 + (FTFeedVC *)subscriptions;
-+ (FTFeedVC *)history;
-+ (FTFeedVC *)saved;
++ (FTFeedVC *)library;        // history and saved videos
 @end
 
 // Text attributes for labels pressed into metal (dark) or into a red key (white).
 NSDictionary *FTTextLook(CGFloat size, BOOL white);
 
-@interface FTSearchVC : FTPageVC
-@end
-
 extern NSString *const FTShortsChanged;     // the setting; loaded feeds are out of date then
 
+// Opens in a window over the page.
 @interface FTAccountVC : FTPageVC
++ (FTAccountVC *)showFrom:(UIViewController *)page;
 - (void)signIn;
 @end

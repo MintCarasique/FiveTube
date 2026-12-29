@@ -46,12 +46,11 @@ static UIImage *FTBarImage(UIImage *i) {
 }
 
 - (void)fill {
-    UIViewController *pages[] = {[FTFeedVC home], [FTFeedVC explore], [FTFeedVC subscriptions], [FTFeedVC history], [FTFeedVC saved],
-                                 [[FTSearchVC alloc] init], [[FTAccountVC alloc] init]};
-    NSString *titles[] = {FTStr(@"Home"), FTStr(@"Explore"), FTStr(@"Subscriptions"), FTStr(@"History"), FTStr(@"Saved"), FTStr(@"Search"), FTStr(@"Account")};
-    FTIcon icons[] = {FTIconHome, FTIconExplore, FTIconHeart, FTIconClock, FTIconBookmark, FTIconSearch, FTIconPerson};
+    UIViewController *pages[] = {[FTFeedVC home], [FTFeedVC explore], [FTFeedVC subscriptions], [FTFeedVC library]};
+    NSString *titles[] = {FTStr(@"Home"), FTStr(@"Explore"), FTStr(@"Subscriptions"), FTStr(@"Library")};
+    FTIcon icons[] = {FTIconHome, FTIconExplore, FTIconHeart, FTIconBookmark};
     NSMutableArray *a = [NSMutableArray array];
-    for (int i = 0; i < 7; i++) {       // the iPad guidelines advise no more than seven
+    for (int i = 0; i < 4; i++) {
         FTNav *n = [[FTNav alloc] initWithRootViewController:pages[i]];
         n.tabBarItem = [[UITabBarItem alloc] initWithTitle:titles[i] image:FTIconImage(icons[i], 28, [UIColor whiteColor]) tag:i];
         [a addObject:n];

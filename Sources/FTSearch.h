@@ -1,0 +1,8 @@
+#import <UIKit/UIKit.h>
+
+// The search field in the right corner of a navigation bar. Recent searches and suggestions open in a popover below it.
+@interface FTSearchBox : UIView
+- (id)initWithAction:(void (^)(NSString *query))block;
+// What the field shows when nobody is typing: the query on the page of its results, nothing elsewhere.
+@property (nonatomic, copy) NSString *query;
+@end

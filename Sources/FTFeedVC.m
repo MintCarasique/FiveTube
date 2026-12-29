@@ -2,6 +2,7 @@
 #import "FTAPI.h"
 #import "FTAuth.h"
 #import "FTCore.h"
+#import "FTSearch.h"
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
@@ -34,6 +35,25 @@ NSDictionary *FTTextLook(CGFloat size, BOOL white) {
 }
 @end
 
+// A key of the navigation bar with a picture: iOS 5 makes the pictures of its own keys white.
+@interface FTBarKey : UIButton
+@end
+@implementation FTBarKey
++ (FTBarKey *)icon:(FTIcon)icon label:(NSString *)label target:(id)target action:(SEL)action {
+    FTBarKey *b = [self buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(0, 0, 40, 44);
+    [b setImage:FTIconImage(icon, 20, [FTTheme text]) forState:UIControlStateNormal];
+    [b setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal];
+    [b setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted];
+    b.adjustsImageWhenHighlighted = NO;
+    b.accessibilityLabel = label;
+    [b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+// The key is 30 points high, the area that takes the touch 44.
+- (CGRect)backgroundRectForBounds:(CGRect)b { return CGRectMake(0, floorf((b.size.height - 30) / 2), b.size.width, 30); }
+@end
+
 #pragma mark Grid
 
 typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTFeedSaved } FTFeedKind;
@@ -55,7 +75,9 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     UIActivityIndicatorView *_spinner;
     UILabel *_message;
     FTButton *_retry, *_signIn;
-    UIBarButtonItem *_subscribe, *_refresh, *_busy;
+    UIBarButtonItem *_subscribe, *_refresh, *_busy, *_key;
+    FTSearchBox *_box;
+    UIBarButtonItem *_boxItem;
     BOOL _asked;                    // the user pressed "Refresh" and expects an answer
     BOOL _hasLine;                  // the first row is the line about the channel
     UIView *_more;                  // below the last row while more can be loaded
@@ -65,7 +87,13 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 @end
 
-@interface FTExploreVC : FTFeedVC
+// A tab with a few pages behind a segmented control.
+@interface FTSectionsVC : FTFeedVC
++ (FTSectionsVC *)sections:(NSArray *)pages heading:(NSString *)heading;
+@end
+
+@interface FTResultsVC : FTFeedVC
+- (id)initWithQuery:(NSString *)query;
 @end
 
 @implementation FTFeedVC
@@ -79,10 +107,15 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 + (FTFeedVC *)feed:(NSString *)b heading:(NSString *)h { return [self make:FTFeedRemote browse:b heading:h]; }
 + (FTFeedVC *)home { return [self make:FTFeedHome browse:nil heading:FTStr(@"Home")]; }
-+ (FTFeedVC *)explore { return [FTExploreVC make:FTFeedRemote browse:@"FEtopics_music" heading:FTStr(@"Explore")]; }
++ (FTFeedVC *)explore {
+    return [FTSectionsVC sections:[NSArray arrayWithObjects:[self feed:@"FEtopics_music" heading:FTStr(@"Music")], [self feed:@"FEtopics_gaming" heading:FTStr(@"Gaming")],
+                                   [self feed:@"FEtopics_news" heading:FTStr(@"News")], [self feed:@"FEtopics_sports" heading:FTStr(@"Sports")], nil] heading:FTStr(@"Explore")];
+}
 + (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:FTStr(@"Subscriptions")]; }
-+ (FTFeedVC *)history { return [self make:FTFeedHistory browse:nil heading:FTStr(@"History")]; }
-+ (FTFeedVC *)saved { return [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")]; }
++ (FTFeedVC *)library {
+    return [FTSectionsVC sections:[NSArray arrayWithObjects:[self make:FTFeedHistory browse:nil heading:FTStr(@"History")],
+                                   [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")], nil] heading:FTStr(@"Library")];
+}
 
 - (id)init {
     if ((self = [super init])) {
@@ -136,15 +169,23 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _signIn.hidden = YES;
     [self.view addSubview:_signIn];
     [self makeFooters];
+    if (!_box) {
+        __weak FTFeedVC *me = self;
+        _box = [[FTSearchBox alloc] initWithAction:^(NSString *q) { [me search:q]; }];
+        _boxItem = [[UIBarButtonItem alloc] initWithCustomView:_box];
+    }
+    if ([self.navigationController.viewControllers objectAtIndex:0] == self)
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:FTStr(@"Account") style:UIBarButtonItemStyleBordered target:self action:@selector(tapAccount)];
+    [self setKey:nil];
     if ([self isChannel]) {
         _subscribe = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStyleBordered target:self action:@selector(toggleSubscription)];
-        self.navigationItem.rightBarButtonItem = _subscribe;
+        [self setKey:_subscribe];
         [self updateSubscribe];
     } else {
-        _refresh = [[UIBarButtonItem alloc] initWithTitle:FTStr(@"Refresh") style:UIBarButtonItemStyleBordered target:self action:@selector(tapRefresh)];
-        UIView *place = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 70, 30)];
+        _refresh = [[UIBarButtonItem alloc] initWithCustomView:[FTBarKey icon:FTIconRefresh label:FTStr(@"Refresh") target:self action:@selector(tapRefresh)]];
+        UIView *place = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 44)];
         UIActivityIndicatorView *wheel = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
-        wheel.center = CGPointMake(35, 15);
+        wheel.center = CGPointMake(20, 22);
         [wheel startAnimating];
         [place addSubview:wheel];
         _busy = [[UIBarButtonItem alloc] initWithCustomView:place];
@@ -174,22 +215,23 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     [_table addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
 }
 
+// The search field is always in the corner; a page may have one key beside it.
+- (void)setKey:(UIBarButtonItem *)key {
+    if (key == _key && self.navigationItem.rightBarButtonItems) return;
+    _key = key;
+    self.navigationItem.rightBarButtonItems = [NSArray arrayWithObjects:_boxItem, key, nil];
+}
+- (void)search:(NSString *)query { [self.navigationController pushViewController:[[FTResultsVC alloc] initWithQuery:query] animated:YES]; }
+
 // The wheel takes the place of "Refresh" while the page on the screen is being replaced.
 - (void)updateRefresh {
     if (!_refresh) return;
-    UIBarButtonItem *item = ![self canRefresh] ? nil : _loading && _page ? _busy : _refresh;
-    if (self.navigationItem.rightBarButtonItem != item) self.navigationItem.rightBarButtonItem = item;
+    [self setKey:![self canRefresh] ? nil : _loading && _page ? _busy : _refresh];
 }
 - (void)tapRefresh { _asked = YES; [self reload]; }
 
-- (void)tapSignIn {
-    for (UINavigationController *n in self.tabBarController.viewControllers) {
-        FTAccountVC *account = [n.viewControllers objectAtIndex:0];
-        if (![account isKindOfClass:[FTAccountVC class]]) continue;
-        self.tabBarController.selectedViewController = n;
-        [account signIn];
-    }
-}
+- (void)tapAccount { [FTAccountVC showFrom:self]; }
+- (void)tapSignIn { [[FTAccountVC showFrom:self] signIn]; }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -465,208 +507,108 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 @end
 
-#pragma mark Explore
+#pragma mark Sections
 
-@implementation FTExploreVC {
+@implementation FTSectionsVC {
+    NSArray *_sections;             // FTFeedVC that only say what to load
+    NSMutableDictionary *_pages;    // loaded sections by number
+    NSUInteger _now;
     UISegmentedControl *_segments;
-    NSMutableDictionary *_pages;    // loaded sections by browse id
 }
-- (BOOL)canRefresh { return NO; }
++ (FTSectionsVC *)sections:(NSArray *)pages heading:(NSString *)heading {
+    FTSectionsVC *v = [[self alloc] init];
+    v->_sections = pages;
+    v.heading = heading;            // for back buttons: the bar itself shows the control
+    [v take:0];
+    return v;
+}
+- (void)take:(NSUInteger)i {
+    FTFeedVC *s = [_sections objectAtIndex:i];
+    _now = i;
+    _kind = s->_kind;
+    _browseId = s->_browseId;
+}
+- (BOOL)canRefresh { return NO; }   // there is no room for the key
 - (void)shortsChanged { _pages = nil; [super shortsChanged]; }
-static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"FEtopics_news", @"FEtopics_sports"};
+- (void)authChanged:(NSNotification *)n { if (!n.object) _pages = nil; [super authChanged:n]; }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // A bar with a segmented control shows neither a title nor other controls.
-    self.navigationItem.rightBarButtonItem = nil;
-    NSInteger now = 0;
-    for (NSInteger i = 0; i < 4; i++) if ([kSections[i] isEqualToString:_browseId]) now = i;
-    _segments = [[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:FTStr(@"Music"), FTStr(@"Gaming"), FTStr(@"News"), FTStr(@"Sports"), nil]];
+    _segments = [[UISegmentedControl alloc] initWithItems:[_sections valueForKey:@"heading"]];
     [_segments setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
     [_segments setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
     [_segments setBackgroundImage:[FTSkin key:1 pressed:NO height:30] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
     [_segments setDividerImage:[FTSkin segmentDivider] forLeftSegmentState:UIControlStateNormal rightSegmentState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
     [_segments setTitleTextAttributes:FTTextLook(13, NO) forState:UIControlStateNormal];
     [_segments setTitleTextAttributes:FTTextLook(13, YES) forState:UIControlStateSelected];
-    _segments.selectedSegmentIndex = now;
+    _segments.selectedSegmentIndex = (NSInteger)_now;
     [_segments addTarget:self action:@selector(sectionChanged) forControlEvents:UIControlEventValueChanged];
-    _segments.frame = CGRectMake(0, 0, 440, 30);
+    _segments.frame = CGRectMake(0, 0, [_sections count] > 2 ? 340 : 260, 30);
     self.navigationItem.titleView = _segments;
+}
+// The history of the account grows with every video. A list being read is left alone.
+- (void)viewWillAppear:(BOOL)animated {
+    if (_kind == FTFeedHistory && ![self isLocal] && _page && _table.contentOffset.y <= 0) _stale = YES;
+    [super viewWillAppear:animated];
 }
 - (void)sectionChanged {
     if (!_pages) _pages = [[NSMutableDictionary alloc] init];
-    if (_page) [_pages setObject:_page forKey:_browseId];
-    _browseId = kSections[_segments.selectedSegmentIndex];
-    _page = [_pages objectForKey:_browseId];
-    [_table setContentOffset:CGPointZero];
+    if (_page) [_pages setObject:_page forKey:[NSNumber numberWithUnsignedInteger:_now]];
+    [self take:(NSUInteger)_segments.selectedSegmentIndex];
+    _page = [self isLocal] ? nil : [_pages objectForKey:[NSNumber numberWithUnsignedInteger:_now]];
+    [_table setContentOffset:CGPointMake(0, -_table.contentInset.top)];
     _request++;                     // an answer for the section just left is dropped
     _loading = NO;
     _message.text = nil;
-    _retry.hidden = YES;
+    _retry.hidden = _signIn.hidden = YES;
     [_moreSpinner stopAnimating];
     _moreRetry.hidden = YES;
     [self buildRows];
-    if (_page) [_spinner stopAnimating]; else [self reload];
+    [_spinner stopAnimating];
+    if (!_page) [self reload];
 }
 @end
 
-#pragma mark Search
-
-@interface FTSearchVC () <UISearchBarDelegate, UITableViewDataSource, UITableViewDelegate> {
-    UISearchBar *_field;
-    UITableView *_words;
-    NSArray *_list;
-    BOOL _recent;                   // the list shows earlier searches, not suggestions
-    NSUInteger _typed;
-    NSString *_shown;               // the query whose results lie under the list
-}
-@end
-
-@interface FTResultsVC : FTFeedVC
-- (void)search:(NSString *)query;
-@end
+#pragma mark Search results
 
 @implementation FTResultsVC {
     NSString *_query;
 }
-- (void)search:(NSString *)query { _query = [query copy]; _search = YES; _page = nil; [self buildRows]; [_table setContentOffset:CGPointZero]; [self reload]; }
+- (id)initWithQuery:(NSString *)query {
+    if ((self = [super init])) {
+        _query = [query copy];
+        _search = YES;
+        self.heading = FTStr(@"Search");
+    }
+    return self;
+}
+- (BOOL)canRefresh { return NO; }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    _box.query = _query;
+}
+// Another search takes the place of this one instead of piling up pages.
+- (void)search:(NSString *)query {
+    _query = [query copy];
+    _box.query = query;
+    _page = nil;
+    [_table setContentOffset:CGPointMake(0, -_table.contentInset.top)];
+    [self reload];
+}
 - (void)reload {
-    if (!_query) return;
     NSUInteger request = ++_request;
     _loading = YES;
     _message.text = nil;
     _retry.hidden = YES;
+    [_moreSpinner stopAnimating];
+    _moreRetry.hidden = YES;
+    if (!_page) [self buildRows];
     [_spinner startAnimating];
     [FTAPI search:_query completion:^(FTPage *page, NSError *e) {
         if (request != self->_request) return;
         for (FTShelf *s in page.shelves) s.title = nil;
         [self finish:page error:e];
     }];
-}
-@end
-
-@implementation FTSearchVC {
-    FTResultsVC *_results;
-}
-- (id)init {
-    if ((self = [super init])) [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardMoved:) name:UIKeyboardWillChangeFrameNotification object:nil];
-    return self;
-}
-- (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; _words.delegate = nil; _words.dataSource = nil; _field.delegate = nil; }
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.heading = FTStr(@"Search");        // for back buttons: the bar itself shows the field
-    if (!_field) {
-        _field = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 560, 44)];
-        _field.placeholder = FTStr(@"Search videos");
-        _field.autocorrectionType = UITextAutocorrectionTypeNo;
-        _field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        _field.backgroundImage = [[UIImage alloc] init];    // the bar shows through
-        _field.delegate = self;
-        self.navigationItem.titleView = _field;
-    }
-    if (!_results) {
-        _results = [[FTResultsVC alloc] init];
-        [self addChildViewController:_results];
-        [_results didMoveToParentViewController:self];
-    }
-    [self.view addSubview:_results.view];
-    _words.delegate = nil;
-    _words.dataSource = nil;
-    _words = FTTable(self, CGRectZero);
-    _words.rowHeight = 48;
-    _words.backgroundColor = [FTTheme paper];
-    _words.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
-    _words.separatorColor = [FTTheme line];
-    [self.view addSubview:_words];
-    [self listRecent];
-    _words.hidden = [_field.text length] > 0;
-}
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    _results.view.frame = self.view.bounds;
-    _words.frame = self.view.bounds;
-}
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    if (![_field.text length]) [_field becomeFirstResponder];
-}
-
-- (void)listRecent {
-    _list = [[FTStore shared] recentSearches];
-    _recent = YES;
-    [_words reloadData];
-}
-// The last words can be scrolled out from under the keyboard.
-- (void)keyboardMoved:(NSNotification *)n {
-    if (![self isViewLoaded] || !self.view.window) return;
-    CGRect keys = [_words.superview convertRect:[[n.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
-    CGRect covered = CGRectIntersection(_words.frame, keys);
-    UIEdgeInsets e = UIEdgeInsetsMake(0, 0, CGRectIsNull(covered) ? 0 : covered.size.height, 0);
-    _words.contentInset = e;
-    _words.scrollIndicatorInsets = e;
-}
-
-// Leaving the field without a new search brings back the results.
-- (void)searchBarTextDidEndEditing:(UISearchBar *)b {
-    if (!_shown) return;
-    _typed++;
-    _field.text = _shown;
-    _words.hidden = YES;
-}
-- (void)searchBarTextDidBeginEditing:(UISearchBar *)b { [self typing]; }
-- (void)searchBar:(UISearchBar *)b textDidChange:(NSString *)text { [self typing]; }
-- (void)typing {
-    NSString *q = _field.text;
-    NSUInteger typed = ++_typed;
-    _words.hidden = NO;
-    if (![q length]) { [self listRecent]; return; }
-    // One request per pause in typing, not per letter.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (typed != self->_typed) return;
-        [FTAPI suggest:q completion:^(NSArray *words) {
-            if (typed != self->_typed) return;
-            self->_list = words;
-            self->_recent = NO;
-            [self->_words reloadData];
-        }];
-    });
-}
-- (void)searchBarSearchButtonClicked:(UISearchBar *)b { [self run:b.text]; }
-
-- (void)run:(NSString *)q {
-    q = [q stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    if (![q length]) return;
-    _typed++;
-    _shown = q;
-    _field.text = q;
-    [_field resignFirstResponder];
-    _words.hidden = YES;
-    [[FTStore shared] addSearch:q];
-    [_results search:q];
-}
-
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)[_list count]; }
-- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return _recent && [_list count] ? FTStr(@"Recent Searches") : nil; }
-- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
-    UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"w"];
-    if (!c) {
-        c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"w"];
-        c.backgroundColor = [FTTheme paper];
-        c.contentView.backgroundColor = [FTTheme paper];
-        c.textLabel.backgroundColor = [FTTheme paper];
-        c.textLabel.textColor = [FTTheme text];
-        c.textLabel.font = [UIFont systemFontOfSize:17];
-        c.selectionStyle = UITableViewCellSelectionStyleGray;
-    }
-    id w = [_list objectAtIndex:(NSUInteger)ip.row];
-    c.textLabel.text = [w isKindOfClass:[NSString class]] ? w : @"";
-    return c;
-}
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [t deselectRowAtIndexPath:ip animated:YES];
-    [self run:[[[t cellForRowAtIndexPath:ip] textLabel] text]];
 }
 @end
 
@@ -682,6 +624,20 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
 @end
 
 @implementation FTAccountVC
+// One for the whole app: signing in goes on while its window is closed.
++ (FTAccountVC *)showFrom:(UIViewController *)page {
+    static FTAccountVC *account;
+    static UINavigationController *window;
+    if (!account) {
+        account = [[FTAccountVC alloc] init];
+        window = [[UINavigationController alloc] initWithRootViewController:account];
+        window.modalPresentationStyle = UIModalPresentationFormSheet;
+        account.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:account action:@selector(tapDone)];
+    }
+    if (!window.presentingViewController) [page presentViewController:window animated:YES completion:nil];
+    return account;
+}
+- (void)tapDone { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (id)init {
     if ((self = [super init])) {
         self.heading = FTStr(@"Account and Settings");
@@ -794,7 +750,7 @@ static NSString *const kSections[] = {@"FEtopics_music", @"FEtopics_gaming", @"F
     [self signIn];
 }
 
-// Goes on while other tabs are open: the code is being entered on another device.
+// Goes on after the window is closed: the code is being entered on another device.
 - (void)signIn {
     if (_waiting || [FTAuth shared].signedIn) return;
     _waiting = YES;
