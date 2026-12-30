@@ -39,6 +39,8 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 @interface FTHeaderCell : UITableViewCell
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic) BOOL plain;       // a line about the page: small, without the seam
+// The channel of the page: its avatar, name and the line about it.
+- (void)showChannel:(NSString *)name avatar:(NSString *)url line:(NSString *)line;
 @end
 
 // Choices in a system popover, confirmations in a system action sheet. Both point at the control that opened them.
@@ -54,3 +56,12 @@ void FTTell(NSString *title, NSString *text);
 UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color);
 UILabel *FTLabel(CGFloat size, BOOL bold, UIColor *color);
 UITableView *FTTable(id owner, CGRect frame);
+
+// The square picture of a person or a channel, loaded by itself. Its print is drawn by the view underneath.
+@interface FTAvatar : UIImageView
+@property (nonatomic, copy) NSString *url;
+@end
+
+// The stitched line under a heading.
+@interface FTSeam : UIView
+@end

@@ -51,7 +51,19 @@ void FTDrawIcon(FTIcon icon, CGRect b, UIColor *color) {
     CGContextRestoreGState(c);
 }
 
-UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color) {
+// Drawing an icon takes the A4 several milliseconds, and a page sets its keys more than once. Main thread only.
+static UIImage *KeptIcon(BOOL shaded, FTIcon icon, CGFloat side, UIColor *color, UIImage *(^draw)(void)) {
+    static NSMutableDictionary *images;
+    if (!images) images = [[NSMutableDictionary alloc] init];
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) { [color getWhite:&r alpha:&a]; g = b = r; }
+    NSString *k = [NSString stringWithFormat:@"%d %d %d %02x%02x%02x%02x", shaded, icon, (int)side, (int)(r * 255), (int)(g * 255), (int)(b * 255), (int)(a * 255)];
+    UIImage *i = [images objectForKey:k];
+    if (!i) { i = draw(); [images setObject:i forKey:k]; }
+    return i;
+}
+
+static UIImage *DrawIcon(FTIcon icon, CGFloat side, UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, side), NO, 0);
     FTDrawIcon(icon, CGRectMake(0, 0, side, side), color);
     UIImage *i = UIGraphicsGetImageFromCurrentImageContext();
@@ -59,8 +71,10 @@ UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color) {
     return i;
 }
 
+UIImage *FTIconImage(FTIcon icon, CGFloat side, UIColor *color) { return KeptIcon(NO, icon, side, color, ^{ return DrawIcon(icon, side, color); }); }
+
 // A white icon that lies on the video itself: the shadow keeps it visible on a bright picture.
-static UIImage *ShadedIcon(FTIcon icon, CGFloat side, UIColor *color) {
+static UIImage *DrawShadedIcon(FTIcon icon, CGFloat side, UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(side + 8, side + 8), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
     CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 3, [[UIColor colorWithWhite:0 alpha:0.9f] CGColor]);
@@ -71,6 +85,8 @@ static UIImage *ShadedIcon(FTIcon icon, CGFloat side, UIColor *color) {
     UIGraphicsEndImageContext();
     return i;
 }
+
+static UIImage *ShadedIcon(FTIcon icon, CGFloat side, UIColor *color) { return KeptIcon(YES, icon, side, color, ^{ return DrawShadedIcon(icon, side, color); }); }
 
 void FTTell(NSString *title, NSString *text) {
     [[[UIAlertView alloc] initWithTitle:title message:text delegate:nil cancelButtonTitle:FTStr(@"OK") otherButtonTitles:nil] show];
@@ -147,6 +163,56 @@ UITableView *FTTable(id owner, CGRect frame) {
 }
 @end
 
+#pragma mark Avatars
+
+@implementation FTAvatar
+
++ (NSCache *)ready {
+    static NSCache *c;
+    if (!c) { c = [[NSCache alloc] init]; [c setCountLimit:80]; }
+    return c;
+}
+
+- (id)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        self.opaque = YES;
+        self.backgroundColor = [UIColor colorWithRed:0.17f green:0.19f blue:0.23f alpha:1];
+    }
+    return self;
+}
+
+- (void)setUrl:(NSString *)url {
+    if (self.image && [url isEqualToString:_url]) return;
+    _url = [url copy];
+    self.image = url ? [[FTAvatar ready] objectForKey:url] : nil;
+    if (self.image || !url) return;
+    __weak FTAvatar *weak = self;
+    // Those scrolled past quickly are not asked for.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        FTAvatar *me = weak;
+        if (!me || ![me->_url isEqualToString:url] || me.image) return;
+        CGFloat side = MAX(me.bounds.size.width, 36);
+        [FTNet send:[NSURLRequest requestWithURL:[NSURL URLWithString:url]] completion:^(NSData *d, NSInteger status, NSError *e) {
+            if (!d || status != 200) return;
+            // Unpacking gives way to scrolling: the A4 has one core.
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                UIImage *src = [UIImage imageWithData:d];
+                if (!src) return;
+                UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, side), YES, 0);
+                [src drawInRect:CGRectMake(0, 0, side, side)];
+                UIImage *i = UIGraphicsGetImageFromCurrentImageContext();
+                UIGraphicsEndImageContext();
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (i) [[FTAvatar ready] setObject:i forKey:url];
+                    FTAvatar *now = weak;
+                    if (now && [now->_url isEqualToString:url]) now.image = i;     // the row may be gone by now
+                });
+            });
+        }];
+    });
+}
+@end
+
 #pragma mark Card pictures
 
 // Where the parts of a card lie. The shadow takes 4 points around the paper, the paper's border 6 more.
@@ -166,9 +232,16 @@ static UIImage *DrawPicture(FTItem *item, CGSize size, UIImage *src) {
     CGContextRef c = UIGraphicsGetCurrentContext();
     [[UIColor colorWithRed:0.17f green:0.19f blue:0.23f alpha:1] set];
     UIRectFill(box);
+    CGRect r = box;
+    if (item.kind == FTItemChannel) {
+        // Channels have square pictures: a smaller print on the fabric.
+        CGFloat side = floorf((size.height - 28) / 2) * 2;
+        r = CGRectMake(floorf((size.width - side) / 2), 13, side, side);
+        [[FTSkin fabric] set];
+        UIRectFill(box);
+        [FTSkin drawPrintAround:r];
+    }
     if (src.size.width >= 1 && src.size.height >= 1) {
-        // Channels have square pictures.
-        CGRect r = item.kind == FTItemChannel ? CGRectMake(floorf((size.width - size.height) / 2), 0, size.height, size.height) : box;
         CGFloat k = MAX(r.size.width / src.size.width, r.size.height / src.size.height);
         CGSize s = CGSizeMake(src.size.width * k, src.size.height * k);
         CGContextSaveGState(c);
@@ -535,14 +608,47 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
 }
 @end
 
-// Fabric, title and the seam under it, drawn once into one opaque layer.
-@interface FTHeaderView : UIView { @public NSString *_title; BOOL _plain; }
+static void DrawSeam(CGFloat width, CGFloat y) {
+    UIBezierPath *seam = [UIBezierPath bezierPath];
+    [seam moveToPoint:CGPointMake(20, y)];
+    [seam addLineToPoint:CGPointMake(width - 20, y)];
+    [seam setLineDash:(CGFloat[]){7, 4} count:2 phase:0];
+    seam.lineWidth = 1.5f;
+    [[UIColor colorWithRed:1 green:0.45f blue:0.38f alpha:0.8f] set];
+    [seam stroke];
+}
+
+@implementation FTSeam
+- (id)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        self.backgroundColor = [UIColor clearColor];
+        self.contentMode = UIViewContentModeRedraw;
+        self.userInteractionEnabled = NO;
+    }
+    return self;
+}
+- (void)drawRect:(CGRect)rect { DrawSeam(self.bounds.size.width, 1); }
 @end
+
+// Fabric, title and the seam under it, drawn once into one opaque layer.
+@interface FTHeaderView : UIView { @public NSString *_title, *_line; BOOL _plain, _channel; }
+@end
+static const CGRect kChannelPicture = {{23, 14}, {56, 56}};
 @implementation FTHeaderView
 - (void)drawRect:(CGRect)rect {
     CGRect b = self.bounds;
     [[FTSkin fabric] set];
     UIRectFill(b);
+    if (_channel) {
+        [FTSkin drawPrintAround:kChannelPicture];
+        for (int i = 0; i < 2; i++) {       // the shadow, then the text
+            if (i) [[FTTheme light] set]; else [[UIColor colorWithWhite:0 alpha:0.75f] set];
+            CGFloat x = CGRectGetMaxX(kChannelPicture) + 16, w = b.size.width - x - 20;
+            [_title drawInRect:CGRectMake(x, ([_line length] ? 18 : 28) + i, w, 26) withFont:[UIFont boldSystemFontOfSize:19] lineBreakMode:FTBreakTail];
+            [_line drawInRect:CGRectMake(x, 44 + i, w, 20) withFont:[UIFont systemFontOfSize:14] lineBreakMode:FTBreakTail];
+        }
+        return;
+    }
     CGRect t = _plain ? CGRectMake(20, b.size.height - 24, b.size.width - 40, 20) : CGRectMake(20, b.size.height - 40, b.size.width - 40, 26);
     UIFont *f = _plain ? [UIFont systemFontOfSize:14] : [UIFont boldSystemFontOfSize:19];
     [[UIColor colorWithWhite:0 alpha:0.75f] set];
@@ -550,18 +656,13 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
     [[FTTheme light] set];
     [_title drawInRect:t withFont:f lineBreakMode:FTBreakTail];
     if (_plain) return;
-    UIBezierPath *seam = [UIBezierPath bezierPath];
-    [seam moveToPoint:CGPointMake(20, b.size.height - 9)];
-    [seam addLineToPoint:CGPointMake(b.size.width - 20, b.size.height - 9)];
-    [seam setLineDash:(CGFloat[]){7, 4} count:2 phase:0];
-    seam.lineWidth = 1.5f;
-    [[UIColor colorWithRed:1 green:0.45f blue:0.38f alpha:0.8f] set];
-    [seam stroke];
+    DrawSeam(b.size.width, b.size.height - 9);
 }
 @end
 
 @implementation FTHeaderCell {
     FTHeaderView *_view;
+    FTAvatar *_avatar;
 }
 - (id)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)rid {
     if ((self = [super initWithStyle:style reuseIdentifier:rid])) {
@@ -575,6 +676,15 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
         [self.contentView addSubview:_view];
     }
     return self;
+}
+- (void)showChannel:(NSString *)name avatar:(NSString *)url line:(NSString *)line {
+    if (!_avatar) { _avatar = [[FTAvatar alloc] initWithFrame:kChannelPicture]; [self.contentView addSubview:_avatar]; }
+    _avatar.url = url;
+    _view->_channel = YES;
+    _view->_title = [name copy];
+    _view->_line = [line copy];
+    _view.accessibilityLabel = [line length] ? [NSString stringWithFormat:@"%@, %@", name, line] : name;
+    [_view setNeedsDisplay];
 }
 - (BOOL)plain { return _view->_plain; }
 - (void)setPlain:(BOOL)plain {

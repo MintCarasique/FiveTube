@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
 typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 
@@ -14,6 +15,9 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 @property (nonatomic) BOOL live;
 @property (nonatomic) BOOL isShort;
 @property (nonatomic) float progress;              // 0..1, part already watched
+@property (nonatomic) double startAt;              // the same in seconds, when the account knows it
+- (double)resumeAt:(double)length;                 // where to go on, 0 for the beginning
++ (double)resume:(double)position length:(double)length;
 - (NSDictionary *)plist;
 + (FTItem *)itemWithPlist:(NSDictionary *)plist;
 @end
@@ -35,7 +39,7 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 @end
 
 @interface FTWatchInfo : NSObject
-@property (nonatomic, copy) NSString *title, *views, *date, *details, *channel, *channelId, *subscribers, *avatar, *likeStatus;
+@property (nonatomic, copy) NSString *title, *views, *date, *details, *channel, *channelId, *subscribers, *avatar, *likeStatus, *commentsToken, *commentCount;
 @property (nonatomic) BOOL subscribed;
 @property (nonatomic, strong) NSArray *related;
 + (FTWatchInfo *)infoWithJSON:(id)json;
@@ -51,4 +55,15 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 @property (nonatomic) double length;
 @property (nonatomic) BOOL live;
 @property (nonatomic, strong) NSArray *captions;   // {name, url}
+@end
+
+@interface FTComment : NSObject
+@property (nonatomic, copy) NSString *commentId, *author, *text, *date, *avatar;
+@property (nonatomic, copy) NSString *likes, *replyCount, *repliesToken;   // nil when there are none
+// State of the list that shows it.
+@property (nonatomic, strong) NSArray *replies;
+@property (nonatomic, copy) NSString *nextReplies;
+@property (nonatomic) BOOL isReply, open, loading, isLong;
+@property (nonatomic) CGFloat measuredWidth, otherWidth, otherHeight, textHeight;
++ (NSArray *)commentsWithJSON:(id)json next:(NSString **)next;     // nil when the answer is something else
 @end

@@ -228,9 +228,9 @@ The app is built for one screen, 1024×768 points, in both orientations. Four ta
 - **Feed grid:** 3 columns in portrait and 4 in landscape (over 600 and over 900 points wide; 2 below that). Sides are 14 and the gap is 8. The card picture includes 4 points of shadow on each side, so the visible gap between prints is 16.
 - **Rows:** a section heading is 54 high. Card height follows from the 16:9 picture and is always even, so the fabric's threads line up from row to row. The home page ends each shelf with a full row.
 - **Watch page, landscape:** video and details take 64% of the width, related videos the rest, scrolling separately.
-- **Watch page, portrait:** video across the full width, a 220-point sheet of details below it, then related videos.
+- **Watch page, portrait:** video across the full width, 220 points for the deck and the sheet of details below it, then related videos.
 - **Video:** 20 points from the edges, 16:9, inside the bezel.
-- **Details sheet:** text is inset 16. Keys are 8 apart and wrap to a new line every 48 points.
+- **Details sheet:** text is inset 16 and scrolls under the deck, which stays in place.
 - **Settings:** a system grouped table with 44-point rows.
 
 **The 44-Point Rule.** A key is drawn 38 high but takes touches over 44. Bare icons in the player are 44×44 or larger: play is 72, the ten-second skips are 60.
@@ -278,9 +278,19 @@ Tactile but restrained: every control looks pressable, and none asks for attenti
 
 Keys have no disabled style. An action that is not available is hidden, such as the ratings without an account.
 
+### Deck
+
+The controls of a video belong to the player, not to the paper: a dark panel 66 high along the top edge of the details sheet, with the gloss of the tab bar.
+
+- **Channel:** on the left its picture, the name in bold 15 and the subscribers in 12. The whole area opens the channel; the name turns Signal Red while pressed.
+- **Keys:** on the right "Subscribe", like, dislike and save, like the keys of a tape deck. They are steel, 44 high and 2 apart, in one black well with corners of 7. An unavailable key is left out and the well gets shorter.
+- **Lamp:** 18×4 at the top of every key, dark red when off.
+- **On:** the key stays down (darker, with a shadow from the top edge) and its lamp is lit in Signal Red. The key itself never turns red.
+- **Width:** the text key fits both of its labels, so pressing it moves nothing.
+
 ### Segmented Control
 
-A system control on the Explore (340×30) and Library (260×30) pages, in the navigation bar in place of the title. Segments are steel; the chosen one is red with white text.
+A system control on the Explore (340×30) and Library (260×30) pages, in the navigation bar in place of the title. On the page of a video the same control (340×30) lies on the fabric over a stitched seam and switches the list between related videos and comments. Segments are steel; the chosen one is red with white text.
 
 ### Cards
 
@@ -294,9 +304,28 @@ A photo print with its caption, used for videos, channels and playlists.
 - **Pressed:** Signal Red at 25% over the whole print.
 - **Loading:** the print is there at once, with Empty Picture in place of the thumbnail.
 
+### Avatars
+
+The square picture of a person or a channel is a small photo print: 3 of white border, a hairline around it and a soft shadow, always straight.
+
+- **Comment:** 36, in a reply 28.
+- **Video page:** 42 in a thin dark window of the deck, not a print. Without a picture the window shows the outline of a person.
+- **Channel page:** 56 at the top, with the name in bold 19 and the line about the channel in regular 14.
+- **Channel card:** the print lies on fabric in place of the thumbnail.
+
+### Comments
+
+A paper tape that comes out of a dark slot under the segmented control, in the list of the video page, so the video goes on playing. The tape leaves 22 of fabric on either side, its edges are slightly shaded, and its end is torn. The slot takes the place of the stitched seam.
+
+- **Comment:** a square avatar of 36, the name in bold 13 with the date in regular 12, the text in regular 14, and below it the likes and "Replies: 21" in 12.
+- **Long text:** folded after 8 lines, with "Read more".
+- **Replies:** a touch opens them under the comment, on the same piece of the tape, slightly darker, level with the text of the comment, with an avatar of 28. Another touch folds them.
+- **Borders:** a tear-off line of dots with punched holes at the edges between comments, a thin line between a comment and its replies.
+- **Upright:** while comments are shown only the deck stays under the video, as the title is in the navigation bar.
+
 ### Section Heading
 
-Chalk text on fabric over a red stitched seam, both inset 20. The line about a channel at the top of its page is not a heading: regular 14, in a row 32 high, without the seam.
+Chalk text on fabric over a red stitched seam, both inset 20. The line about a channel at the top of its page is not a heading: regular 14, without the seam, beside the avatar in a row 80 high (32 when there is no avatar).
 
 ### Sheets and Lists
 
@@ -335,7 +364,7 @@ System transitions only: push, popover, status bar fade. The one custom animatio
 - **Do** put video cards on Photo Print (#FBFAF6) and longer text on Sheet Paper (#F4F1E9).
 - **Do** light everything from above: highlight on the top edge, shadow straight down.
 - **Do** draw a new surface once, cache it, and keep it opaque if it scrolls.
-- **Do** change the label as well as the color when a key switches on.
+- **Do** change the label as well as the color when a key switches on. An icon key changes its VoiceOver label.
 - **Do** keep touch areas at 44×44 or more, even when the key drawn is smaller.
 - **Do** give every icon-only control a VoiceOver label that follows its state ("Play" or "Pause"), and mark a key that is on as selected.
 - **Do** keep the player's controls on the screen while VoiceOver is running.

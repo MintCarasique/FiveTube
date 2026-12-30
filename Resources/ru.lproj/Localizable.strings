@@ -85,3 +85,16 @@
 "Touch and hold a video to remove it." = "Чтобы убрать видео, нажмите и удерживайте его.";
 "Remove from History" = "Убрать из истории";
 "Remove from Saved" = "Убрать из сохранённого";
+"Related" = "Похожие";
+"Comments" = "Комментарии";
+"Comments (%@)" = "Комментарии (%@)";
+"Replies: %@" = "Ответы: %@";
+"More replies" = "Ещё ответы";
+"Read more" = "Читать дальше";
+"Hide" = "Свернуть";
+"Loading…" = "Загрузка…";
+"Likes: %@" = "Нравится: %@";
+"There are no comments yet." = "Комментариев пока нет.";
+"This video has no comments." = "У этого видео нет комментариев.";
+"Could not load the replies" = "Не удалось загрузить ответы";
+"YouTube did not send the comments." = "YouTube не прислал комментарии.";

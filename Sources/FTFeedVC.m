@@ -18,6 +18,18 @@ NSDictionary *FTTextLook(CGFloat size, BOOL white) {
             [NSValue valueWithUIOffset:UIOffsetMake(0, white ? -1 : 1)], UITextAttributeTextShadowOffset, nil];
 }
 
+UISegmentedControl *FTSegments(NSArray *titles, id target, SEL action) {
+    UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:titles];
+    [s setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+    [s setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
+    [s setBackgroundImage:[FTSkin key:1 pressed:NO height:30] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
+    [s setDividerImage:[FTSkin segmentDivider] forLeftSegmentState:UIControlStateNormal rightSegmentState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+    [s setTitleTextAttributes:FTTextLook(13, NO) forState:UIControlStateNormal];
+    [s setTitleTextAttributes:FTTextLook(13, YES) forState:UIControlStateSelected];
+    [s addTarget:target action:action forControlEvents:UIControlEventValueChanged];
+    return s;
+}
+
 #pragma mark Base page
 
 @implementation FTPageVC
@@ -409,8 +421,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 - (void)buildRows {
     if (!_columns) return;
     NSMutableArray *rows = [NSMutableArray array];
-    _hasLine = [self isChannel] && [_page.subtitle length];
-    if (_hasLine) [rows addObject:_page.subtitle];
+    _hasLine = [self isChannel] && ([_page.subtitle length] || _page.avatar);
+    if (_hasLine) [rows addObject:_page.subtitle ?: @""];
     NSArray *shelves = _page.shelves;
     if (_search && [shelves count] > 1) {
         // Every next page of a search comes as a shelf that repeats the query. Show one grid.
@@ -436,13 +448,18 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)[_rows count]; }
 
 - (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip {
-    if ([[_rows objectAtIndex:(NSUInteger)ip.row] isKindOfClass:[NSString class]]) return _hasLine && ip.row == 0 ? 32 : 54;
+    if ([[_rows objectAtIndex:(NSUInteger)ip.row] isKindOfClass:[NSString class]]) return !_hasLine || ip.row ? 54 : _page.avatar ? 80 : 32;
     CGFloat w = floorf((t.bounds.size.width - 28 - 8 * (_columns - 1)) / _columns);
     return [FTCard heightForWidth:w];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     id row = [_rows objectAtIndex:(NSUInteger)ip.row];
+    if (_hasLine && ip.row == 0 && _page.avatar) {
+        FTHeaderCell *c = [t dequeueReusableCellWithIdentifier:@"a"] ?: [[FTHeaderCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"a"];
+        [c showChannel:self.heading avatar:_page.avatar line:row];
+        return c;
+    }
     if ([row isKindOfClass:[NSString class]]) {
         FTHeaderCell *c = [t dequeueReusableCellWithIdentifier:@"h"] ?: [[FTHeaderCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"h"];
         c.plain = _hasLine && ip.row == 0;
@@ -534,15 +551,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    _segments = [[UISegmentedControl alloc] initWithItems:[_sections valueForKey:@"heading"]];
-    [_segments setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
-    [_segments setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
-    [_segments setBackgroundImage:[FTSkin key:1 pressed:NO height:30] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
-    [_segments setDividerImage:[FTSkin segmentDivider] forLeftSegmentState:UIControlStateNormal rightSegmentState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
-    [_segments setTitleTextAttributes:FTTextLook(13, NO) forState:UIControlStateNormal];
-    [_segments setTitleTextAttributes:FTTextLook(13, YES) forState:UIControlStateSelected];
+    _segments = FTSegments([_sections valueForKey:@"heading"], self, @selector(sectionChanged));
     _segments.selectedSegmentIndex = (NSInteger)_now;
-    [_segments addTarget:self action:@selector(sectionChanged) forControlEvents:UIControlEventValueChanged];
     _segments.frame = CGRectMake(0, 0, [_sections count] > 2 ? 340 : 260, 30);
     self.navigationItem.titleView = _segments;
 }

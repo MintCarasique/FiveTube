@@ -1,7 +1,9 @@
 #import "FTWatchVC.h"
 #import "FTAPI.h"
 #import "FTAuth.h"
+#import "FTComments.h"
 #import "FTCore.h"
+#import "FTDeck.h"
 #import "FTFeedVC.h"
 #import "FTPlayerView.h"
 #import "FTProxy.h"
@@ -30,10 +32,20 @@
     UIImageView *_bezel, *_sheet;
     UIScrollView *_details;
     UILabel *_title, *_meta, *_channel, *_text;
-    FTButton *_channelButton, *_subscribe, *_like, *_dislike, *_save;
+    FTDeck *_deck;
+    FTDeckKey *_subscribe, *_like, *_dislike, *_save;
     UITableView *_related;
+    FTCommentsView *_comments;
+    UISegmentedControl *_lists;     // related videos or comments
+    FTSeam *_seam;
+    BOOL _showsComments;
+    NSArray *_shown;                // the related videos in the list
+    NSString *_measured;            // the text whose height is known
+    CGFloat _measuredWidth, _measuredHeight;
 }
 @end
+
+static __weak FTWatchVC *playing;       // the page that keeps the screen on
 
 @implementation FTWatchVC
 
@@ -72,27 +84,28 @@
     _channel = FTLabel(14, NO, [FTTheme secondary]);
     _text = FTLabel(14, NO, [FTTheme text]);
     _text.numberOfLines = 0;
-    _channelButton = [FTButton icon:FTIconPerson label:@"" target:self action:@selector(tapChannel)];
-    _subscribe = [FTButton icon:FTIconHeart label:@"" target:self action:@selector(tapSubscribe)];
-    _like = [FTButton icon:FTIconLike label:nil target:self action:@selector(tapLike)];
-    _like.accessibilityLabel = FTStr(@"Like");
-    _dislike = [FTButton icon:FTIconDislike label:nil target:self action:@selector(tapDislike)];
-    _dislike.accessibilityLabel = FTStr(@"Dislike");
-    _save = [FTButton icon:FTIconBookmark label:@"" target:self action:@selector(tapSave)];
-    for (FTButton *b in [self buttons]) { b.filled = YES; [_details addSubview:b]; }
+    _subscribe = [FTDeckKey icon:FTIconNone label:FTStr(@"Subscribe") target:self action:@selector(tapSubscribe)];
+    _like = [FTDeckKey icon:FTIconLike label:FTStr(@"Like") target:self action:@selector(tapLike)];
+    _dislike = [FTDeckKey icon:FTIconDislike label:FTStr(@"Dislike") target:self action:@selector(tapDislike)];
+    _save = [FTDeckKey icon:FTIconBookmark label:FTStr(@"Save") target:self action:@selector(tapSave)];
+    _deck = [[FTDeck alloc] initWithFrame:CGRectZero];
+    _deck.keys = [NSArray arrayWithObjects:_subscribe, _like, _dislike, _save, nil];
+    [_deck.channel addTarget:self action:@selector(tapChannel) forControlEvents:UIControlEventTouchUpInside];
     for (UIView *v in [NSArray arrayWithObjects:_title, _meta, _channel, _text, nil]) [_details addSubview:v];
     _related.delegate = nil;
     _related.dataSource = nil;
     _related = FTTable(self, CGRectZero);
+    _shown = nil;
     _related.rowHeight = 96;
-    // The first card keeps clear of the bar and starts level with the frame of the video.
-    _related.contentInset = UIEdgeInsetsMake(9, 0, 9, 0);
-    _related.contentOffset = CGPointMake(0, -9);
-    for (UIView *v in [NSArray arrayWithObjects:_details, _related, _player, nil]) [self.view addSubview:v];
+    _related.contentInset = UIEdgeInsetsMake(2, 0, 9, 0);
+    _related.contentOffset = CGPointMake(0, -2);
+    _comments = [[FTCommentsView alloc] initWithFrame:CGRectZero];
+    _lists = FTSegments([NSArray arrayWithObjects:FTStr(@"Related"), FTStr(@"Comments"), nil], self, @selector(listChanged));
+    _lists.selectedSegmentIndex = _showsComments ? 1 : 0;
+    _seam = [[FTSeam alloc] initWithFrame:CGRectZero];
+    for (UIView *v in [NSArray arrayWithObjects:_details, _deck, _related, _comments, _seam, _lists, _player, nil]) [self.view addSubview:v];
     [self showInfo];
 }
-
-- (NSArray *)buttons { return [NSArray arrayWithObjects:_channelButton, _subscribe, _like, _dislike, _save, nil]; }
 
 - (void)viewDidUnload {
     // iOS 5 calls this for covered pages when memory is short.
@@ -100,6 +113,7 @@
     _related.delegate = nil;
     _related.dataSource = nil;
     _related = nil;
+    _comments = nil;
 }
 
 // A page covered by another one, or by another tab, stops; coming back resumes at the same second.
@@ -120,8 +134,12 @@
     _request++;
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [_player stop];
+    if (playing == self) playing = nil;
     if (_full) [self setFull:NO];
-    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    // Asks SpringBoard and waits, so after the transition. A page that plays by then has said YES again or will soon.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (!playing) [UIApplication sharedApplication].idleTimerDisabled = NO;
+    });
     [[UIApplication sharedApplication] endReceivingRemoteControlEvents];
     [[MPNowPlayingInfoCenter defaultCenter] setNowPlayingInfo:nil];
 }
@@ -138,33 +156,43 @@
     _bezel.frame = CGRectMake(4, 8, w - 8, ph + 36);
     if (!_full) _player.frame = CGRectMake(20, 24, pw, ph);
     CGFloat y = CGRectGetMaxY(_bezel.frame);
-    CGFloat dh = wide ? b.size.height - y - 4 : 220;
+    // Upright there is little room, so for the comments only the deck stays; the title is in the bar.
+    BOOL alone = !wide && _showsComments;
+    CGFloat deck = [FTDeck height], dh = alone ? deck + 12 : wide ? b.size.height - y - 4 : 220;
     _sheet.frame = CGRectMake(4, y - 2, w - 8, dh);
-    _details.frame = CGRectMake(12, y + 4, w - 24, dh - 18);
-    _related.frame = wide ? CGRectMake(w, 0, b.size.width - w, b.size.height) : CGRectMake(0, y + dh, w, b.size.height - y - dh);
+    _deck.frame = CGRectMake(10, y + 2, w - 20, deck);
+    _deck.alone = alone;
+    _details.hidden = alone;
+    if (!alone) _details.frame = CGRectMake(12, y + 2 + deck, w - 24, dh - deck - 16);
+    CGRect list = wide ? CGRectMake(w, 0, b.size.width - w, b.size.height) : CGRectMake(0, y + dh, w, b.size.height - y - dh);
+    CGFloat top = wide ? 12 : 4;
+    _lists.frame = CGRectMake(list.origin.x + floorf((list.size.width - 340) / 2), list.origin.y + top, 340, 30);
+    _seam.frame = CGRectMake(list.origin.x, list.origin.y + top + 38, list.size.width, 2);
+    CGFloat head = top + 44;
+    _related.hidden = _seam.hidden = _showsComments;   // the comments have a slot in place of the seam
+    _comments.hidden = !_showsComments;
+    // Only the list that shows: resizing the other one costs as much, and it gets its place when it is chosen.
+    [_showsComments ? (UIView *)_comments : _related setFrame:CGRectMake(list.origin.x, list.origin.y + head, list.size.width, list.size.height - head)];
+    // iOS 5 does not lay out the contents of a view whose size has changed while it was hidden.
+    [_comments setNeedsLayout];
     [self layoutDetails];
 }
 
 - (void)layoutDetails {
-    CGFloat w = _details.bounds.size.width - 32, y = 14;
+    CGFloat w = _details.bounds.size.width - 32, y = 13, h;
     if (w < 50) return;
-    CGFloat h = ceilf([_title.text sizeWithFont:_title.font constrainedToSize:CGSizeMake(w, 75) lineBreakMode:FTBreakWords].height);
+    h = ceilf([_title.text sizeWithFont:_title.font constrainedToSize:CGSizeMake(w, 75) lineBreakMode:FTBreakWords].height);
     _title.frame = CGRectMake(16, y, w, h); y += h + 4;
     _meta.frame = CGRectMake(16, y, w, 20); y += 30;
-    CGFloat x = 16;
-    for (FTButton *b in [self buttons]) {
-        if (b.hidden) continue;
-        CGFloat bw = MIN([b fittingWidth], 260);
-        if (x + bw > w + 16 && x > 16) { x = 16; y += 48; }
-        b.frame = CGRectMake(x, y, bw, 44);
-        x += bw + 8;
-    }
-    y += 54;
     _text.frame = CGRectZero;
     if ([_text.text length]) {
         // Layers on the A4 cannot be taller than 2048 pixels.
-        h = ceilf([_text.text sizeWithFont:_text.font constrainedToSize:CGSizeMake(w, 1900) lineBreakMode:FTBreakWords].height);
-        _text.frame = CGRectMake(16, y, w, h); y += h;
+        if (_measuredWidth != w || ![_measured isEqualToString:_text.text]) {
+            _measured = _text.text;
+            _measuredWidth = w;
+            _measuredHeight = ceilf([_measured sizeWithFont:_text.font constrainedToSize:CGSizeMake(w, 1900) lineBreakMode:FTBreakWords].height);
+        }
+        _text.frame = CGRectMake(16, y, w, _measuredHeight); y += _measuredHeight;
     }
     _details.contentSize = CGSizeMake(_details.bounds.size.width, y + 20);
 }
@@ -176,10 +204,9 @@
     NSMutableArray *meta = [NSMutableArray array];
     if (_info.views) [meta addObject:_info.views];
     if (_info.date) [meta addObject:_info.date];
-    if (_info.subscribers) [meta addObject:_info.subscribers];
     _meta.text = [meta count] ? [meta componentsJoinedByString:@" · "] : _item.meta;
-    _channelButton.label = _info.channel ?: _stream.author ?: _item.byline ?: FTStr(@"Channel");
-    _channelButton.hidden = !channelId;
+    _deck.channel.enabled = channelId != nil;
+    [_deck showChannel:_info.channel ?: _stream.author ?: _item.byline ?: channelId ? FTStr(@"Channel") : nil avatar:_info.avatar line:_info.subscribers];
     BOOL sub = [[FTStore shared] isSubscribed:channelId] || (signedIn && _info.subscribed);
     _subscribe.hidden = !channelId;
     _subscribe.on = sub;
@@ -193,7 +220,23 @@
     NSString *d = _info.details ?: _infoError;
     _text.text = [d length] > 1500 ? [[d substringToIndex:1500] stringByAppendingString:@"…"] : d;
     [self layoutDetails];
-    [_related reloadData];
+    if (_shown != _info.related) { _shown = _info.related; [_related reloadData]; }
+    [_lists setTitle:_info.commentCount ? [NSString stringWithFormat:FTStr(@"Comments (%@)"), _info.commentCount] : FTStr(@"Comments") forSegmentAtIndex:1];
+    [_lists setWidth:_info.commentCount ? 140 : 170 forSegmentAtIndex:0];
+    [_lists setWidth:_info.commentCount ? 200 : 170 forSegmentAtIndex:1];
+    [self showComments];
+}
+
+// They are loaded only when somebody wants to read them.
+- (void)showComments {
+    if (!_showsComments) return;
+    [_comments open:_info.commentsToken message:_info.commentsToken ? nil : _info ? FTStr(@"This video has no comments.") : _infoError];
+}
+- (void)listChanged {
+    _showsComments = _lists.selectedSegmentIndex == 1;
+    [_details setContentOffset:CGPointZero];
+    [self showComments];
+    [self.view setNeedsLayout];
 }
 
 - (NSString *)channelId { return _info.channelId ?: _stream.channelId ?: _item.channelId; }
@@ -258,7 +301,8 @@
                 for (NSNumber *h in heights) if ([h intValue] <= limit) self->_height = [h intValue];
             }
             [self startAudio];
-            [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:stream.live ? 0 : position];
+            [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:stream.live ? 0 : MAX(position, [self->_item resumeAt:stream.length])];
+            playing = self;
             [UIApplication sharedApplication].idleTimerDisabled = YES;
             [self nowPlaying];
         };
@@ -291,6 +335,9 @@
     if (!i.byline) i.byline = _stream.author;
     if (!i.channelId) i.channelId = _stream.channelId;
     if (!i.badge && len > 0) i.badge = FTTimeString(len);
+    // From here on this place counts, not the one the account gave.
+    i.startAt = p;
+    if (len > 0) i.progress = (float)(p / len);
     [[FTStore shared] watched:i position:_stream.live ? 0 : p length:_stream.live ? 0 : len];
 }
 
@@ -302,10 +349,13 @@
     _reported = p;
 }
 
+// Every answer of the media server can take a tenth of a second.
 - (void)startAudio {
-    AVAudioSession *s = [AVAudioSession sharedInstance];
-    [s setCategory:AVAudioSessionCategoryPlayback error:NULL];
-    [s setActive:YES error:NULL];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        AVAudioSession *s = [AVAudioSession sharedInstance];
+        [s setCategory:AVAudioSessionCategoryPlayback error:NULL];
+        [s setActive:YES error:NULL];
+    });
 }
 
 - (void)nowPlaying {
@@ -327,6 +377,7 @@
 - (void)enteredBackground {
     _backgrounded = YES;
     [self save];
+    [[FTStore shared] flush];
     [self report];
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"background"]) [_player detachPicture:YES]; else [_player pause];
 }
@@ -335,7 +386,7 @@
     if (_backgrounded) [_player detachPicture:NO];
     _backgrounded = NO;
 }
-- (void)willTerminate { [self save]; }
+- (void)willTerminate { [self save]; [[FTStore shared] flush]; }
 
 #pragma mark Navigation
 

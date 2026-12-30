@@ -126,6 +126,17 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     }];
 }
 
++ (void)comments:(NSString *)token completion:(void (^)(NSArray *, NSString *, NSError *))block {
+    NSString *common = @"commentId,authorText,authorThumbnail,contentText,publishedTimeText,voteCount";
+    NSString *mask = [NSString stringWithFormat:@"continuationContents.itemSectionContinuation(contents(commentThreadRenderer.comment.commentRenderer(%@,replyCount,repliesCount,"
+                      @"detailViewEndpoint),commentRenderer(%@)),continuations)", common, common];
+    [self tv:@"next" body:[NSDictionary dictionaryWithObject:token forKey:@"continuation"] mask:mask completion:^(id j, NSError *e) {
+        NSString *next = nil;
+        NSArray *list = j ? [FTComment commentsWithJSON:j next:&next] : nil;
+        FTMain(^{ block(list, next, list ? nil : e ?: FTError(FTStr(@"YouTube did not send the comments."))); });
+    }];
+}
+
 #pragma mark Player
 
 // An anonymous session id. YouTube refuses to play without one.

@@ -14,7 +14,7 @@
 @interface FTPlayerView : UIView
 @property (nonatomic, weak) id<FTPlayerViewDelegate> delegate;
 @property (nonatomic, readonly) double position, length;
-@property (nonatomic) double knownLength;          // from YouTube, until the stream tells its own
+@property (nonatomic) double knownLength;          // from YouTube; without it the stream is asked
 @property (nonatomic) BOOL live;
 @property (nonatomic) BOOL fullscreen;
 @property (nonatomic) BOOL hasCaptions;

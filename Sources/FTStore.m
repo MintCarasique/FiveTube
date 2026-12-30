@@ -3,7 +3,7 @@
 
 NSString *const FTStoreChanged = @"FTStoreChanged";
 
-@interface FTStore () { NSMutableDictionary *_d; }
+@interface FTStore () { NSMutableDictionary *_d; dispatch_queue_t _disk; }
 @end
 
 @implementation FTStore
@@ -17,6 +17,7 @@ NSString *const FTStoreChanged = @"FTStoreChanged";
 
 - (id)init {
     if ((self = [super init])) {
+        _disk = dispatch_queue_create("FTStore", NULL);
         NSData *data = [NSData dataWithContentsOfFile:FTSupportPath(@"library.plist")];
         id d = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListMutableContainers format:NULL error:NULL] : nil;
         _d = [d isKindOfClass:[NSDictionary class]] ? d : [NSMutableDictionary dictionary];
@@ -32,9 +33,12 @@ NSString *const FTStoreChanged = @"FTStoreChanged";
 
 - (void)write {
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:_d format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
-    [data writeToFile:FTSupportPath(@"library.plist") atomically:YES];
+    // The flash of the iPad can take a tenth of a second.
+    if (data) dispatch_async(_disk, ^{ [data writeToFile:FTSupportPath(@"library.plist") atomically:YES]; });
     [[NSNotificationCenter defaultCenter] postNotificationName:FTStoreChanged object:nil];
 }
+
+- (void)flush { dispatch_sync(_disk, ^{}); }
 
 - (NSUInteger)indexOf:(NSString *)itemId in:(NSArray *)list {
     for (NSUInteger i = 0; i < [list count]; i++) if ([[[list objectAtIndex:i] objectForKey:@"itemId"] isEqual:itemId]) return i;
@@ -74,7 +78,7 @@ NSString *const FTStoreChanged = @"FTStoreChanged";
     NSUInteger i = [self indexOf:videoId in:h];
     if (i == NSNotFound) return 0;
     double pos = [[[h objectAtIndex:i] objectForKey:@"position"] doubleValue], len = [[[h objectAtIndex:i] objectForKey:@"length"] doubleValue];
-    return pos > 10 && len - pos > 15 ? pos : 0;
+    return [FTItem resume:pos length:len];
 }
 
 - (void)clearHistory { [[self list:@"history"] removeAllObjects]; [[self list:@"searches"] removeAllObjects]; [self write]; }

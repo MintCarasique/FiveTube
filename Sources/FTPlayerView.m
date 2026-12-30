@@ -12,13 +12,14 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     AVPlayerLayer *_layer;
     id _timer;
     double _startAt, _lastTick;
+    NSUInteger _seekToken;
     BOOL _wantsPlay, _dragging, _seeking;
     UIView *_controls, *_bottom;
     UISlider *_slider;
     UILabel *_now, *_total, *_caption, *_error;
     FTButton *_playButton, *_back10, *_forward10, *_full, *_quality, *_cc, *_retry;
     UIActivityIndicatorView *_spinner;
-    NSUInteger _hideToken;
+    NSUInteger _hideToken, _loadToken;
     NSUInteger _cueIndex;
 }
 @end
@@ -128,13 +129,15 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 #pragma mark Playback
 
 - (double)position {
-    if (!_item) return 0;
+    if (!_item) return _startAt;
     double t = CMTimeGetSeconds([_player currentTime]);
     return _startAt > 0 ? _startAt : (t > 0 ? t : 0);
 }
 - (double)length {
+    // The item asks the media server, and that can be busy for a tenth of a second.
+    if (_live || _knownLength > 0) return _knownLength;
     double d = _item ? CMTimeGetSeconds([_item duration]) : 0;
-    return d > 0 && d < 1e7 ? d : _knownLength;
+    return d > 0 && d < 1e7 ? d : 0;
 }
 - (BOOL)playing { return _wantsPlay; }
 - (UIView *)qualityButton { return _quality; }
@@ -147,7 +150,29 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _playButton.hidden = NO;
     _startAt = seconds;
     _lastTick = 0;
-    _item = [AVPlayerItem playerItemWithURL:url];
+    [_spinner startAnimating];
+    [self play];
+    // Opening an address asks the keychain and the media server, half a second on the iPad 1.
+    NSUInteger token = _loadToken;
+    __weak FTPlayerView *weak = self;
+    dispatch_async([FTPlayerView queue], ^{ @autoreleasepool {
+        AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            FTPlayerView *me = weak;
+            if (me && token == me->_loadToken) [me take:item];
+        });
+    } });
+}
+
+// Everything that waits for the media server and need not be done at once.
++ (dispatch_queue_t)queue {
+    static dispatch_queue_t q;
+    if (!q) q = dispatch_queue_create("FTPlayer", NULL);
+    return q;
+}
+
+- (void)take:(AVPlayerItem *)item {
+    _item = item;
     [_item addObserver:self forKeyPath:@"status" options:0 context:kStatus];
     [_item addObserver:self forKeyPath:@"playbackLikelyToKeepUp" options:0 context:kBuffer];
     [_item addObserver:self forKeyPath:@"playbackBufferEmpty" options:0 context:kBuffer];
@@ -162,11 +187,11 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     [_layer setPlayer:_player];
     __weak FTPlayerView *weak = self;
     _timer = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, 4) queue:dispatch_get_main_queue() usingBlock:^(CMTime t) { [weak tick]; }];
-    [_spinner startAnimating];
-    [self play];
+    if (_wantsPlay) [_player play];
 }
 
 - (void)dropItem {
+    _loadToken++;
     if (!_item) return;
     [_player pause];
     [_player removeTimeObserver:_timer];
@@ -176,8 +201,22 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     [_item removeObserver:self forKeyPath:@"playbackBufferEmpty"];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:_item];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemFailedToPlayToEndTimeNotification object:_item];
-    [_layer setPlayer:nil];
-    [_player replaceCurrentItemWithPlayerItem:nil];
+    // Taking the player apart makes the page wait, so it happens behind a new empty layer.
+    AVPlayerLayer *layer = _layer;
+    AVPlayer *player = _player;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _layer = [AVPlayerLayer playerLayerWithPlayer:nil];
+    _layer.frame = self.bounds;
+    [self.layer insertSublayer:_layer below:layer];
+    [layer removeFromSuperlayer];
+    [CATransaction commit];
+    dispatch_async([FTPlayerView queue], ^{ @autoreleasepool {
+        [CATransaction begin];
+        [layer setPlayer:nil];
+        [CATransaction commit];
+        [player replaceCurrentItemWithPlayerItem:nil];
+    } });
     _item = nil;
     _player = nil;
     _seeking = NO;
@@ -251,9 +290,27 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
         NSLog(@"FiveTube: player error %@", _item.error);
         [self fail:[NSString stringWithFormat:FTStr(@"Could not play the video. %@"), [_item.error localizedDescription] ?: @""]];
     } else if (_item.status == AVPlayerItemStatusReadyToPlay) {
-        if (_startAt > 0) { double t = _startAt; _startAt = 0; [self seek:t]; }
+        if (_startAt > 0) [self resume:_item attempt:0];
         if (_wantsPlay) [_player play];
     }
+}
+
+// iOS 5 can call a stream ready before it knows its length, and drops a seek sent then. So ask until the time is right;
+// until then `position` gives the place asked for, so that it is not lost.
+- (void)resume:(AVPlayerItem *)item attempt:(int)attempt {
+    if (item != _item || _startAt <= 0) return;
+    double t = _startAt;
+    NSUInteger token = ++_seekToken;
+    __weak FTPlayerView *weak = self;
+    void (^check)(void) = ^{
+        FTPlayerView *me = weak;
+        if (!me || me->_item != item || token != me->_seekToken || me->_startAt != t) return;
+        BOOL there = fabs(CMTimeGetSeconds([item currentTime]) - t) < 20;
+        if (there || attempt >= 8) { me->_startAt = 0; [me tick]; }
+        else dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [weak resume:item attempt:attempt + 1]; });
+    };
+    if ([item.seekableTimeRanges count]) [item seekToTime:CMTimeMakeWithSeconds(t, 600) completionHandler:^(BOOL finished) { dispatch_async(dispatch_get_main_queue(), check); }];
+    else check();
 }
 
 - (void)bufferChanged {
@@ -283,31 +340,36 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     if (!_item) return;
     double len = self.length;
     t = MAX(0, len > 0 ? MIN(t, len - 1) : t);
+    _startAt = 0;
     _seeking = YES;
     _cueIndex = 0;
+    NSUInteger token = ++_seekToken;
     AVPlayerItem *item = _item;
     __weak FTPlayerView *weak = self;
     [_item seekToTime:CMTimeMakeWithSeconds(t, 600) completionHandler:^(BOOL finished) {
         dispatch_async(dispatch_get_main_queue(), ^{
             FTPlayerView *me = weak;
-            if (!me || me->_item != item || !finished) return;
+            if (!me || me->_item != item || token != me->_seekToken) return;   // a newer seek is on its way
             me->_seeking = NO;
             [me tick];
         });
     }];
 }
 
+static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString:text]) l.text = text; }
+
 - (void)tick {
     double now = self.position, len = self.length;
     // A live stream reports a rate long before its first picture, so wait until the time really moves.
     if (_startAt <= 0 && _player.rate > 0 && now > _lastTick && _lastTick > 0) [_spinner stopAnimating];
     _lastTick = now;
+    if (_cues) [self showCueAt:now];
+    if (_controls.hidden) return;
     if (!_dragging && !_seeking) {
         _slider.value = len > 0 ? (float)(now / len) : 0;
-        _now.text = _live ? FTStr(@"Live") : FTTimeString(now);
+        FTSetText(_now, _live ? FTStr(@"Live") : FTTimeString(now));
     }
-    _total.text = _live ? @"" : FTTimeString(len);
-    [self showCueAt:now];
+    FTSetText(_total, _live ? @"" : FTTimeString(len));
 }
 
 - (void)skipBack { [self seek:self.position - 10]; [self hideSoon]; }
@@ -354,7 +416,9 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 - (void)showControls:(BOOL)show {
     if (UIAccessibilityIsVoiceOverRunning()) show = YES;
     _hideToken++;
+    BOOL was = !_controls.hidden;
     _controls.hidden = !show;
+    if (show && !was && _item) [self tick];
     [_delegate player:self showsControls:show];
     [self layoutCaption];
 }

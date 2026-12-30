@@ -9,8 +9,18 @@
 + (UIColor *)print;               // white photo paper
 + (UIImage *)card;                // a sheet of it with a shadow
 + (UIImage *)paper;               // sheet for texts
++ (void)drawPrintAround:(CGRect)picture;    // a small square photo: 3 of white border and its shadow
++ (UIImage *)tape;                // a paper tape as high as you like, with 10 points of shadow on either side
++ (UIImage *)hole;                // 10 across, with the fabric seen through it
++ (UIImage *)slot:(BOOL)tape;     // the slot it comes out of, 30 high; the tape begins 14 from its ends and 12 from its top
 + (UIImage *)bezel;               // frame around the video
 + (UIImage *)key:(int)tone pressed:(BOOL)pressed height:(CGFloat)height;   // tone: 0 steel, 1 red, 2 graphite
+// The deck under the player. Its panel is 66 high and 4 of shade follow, or nothing when it stands alone.
++ (UIImage *)deck:(BOOL)alone;
++ (UIImage *)well;                // the hole its keys sit in, 50 high and a lit edge below
++ (UIImage *)deckKey:(int)state corners:(UIRectCorner)outer;    // 0 up, 1 down, 2 held down by a finger; 44 high
++ (UIImage *)lamp:(BOOL)lit;
++ (UIImage *)window;              // around the picture of the channel, 2 wide
 + (UIImage *)segmentDivider;
 + (UIImage *)backButton:(BOOL)pressed;
 + (UIImage *)glow;                // lamp behind the selected tab

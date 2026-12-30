@@ -18,6 +18,10 @@
     return i.itemId ? i : nil;
 }
 
+// The first seconds are not worth it, and a video watched to its end starts over.
++ (double)resume:(double)position length:(double)length { return position > 10 && length - position > 15 ? position : 0; }
+- (double)resumeAt:(double)length { return [FTItem resume:_startAt > 0 ? _startAt : _progress * length length:length]; }
+
 static NSString *FTFixURL(NSString *u) { return [u hasPrefix:@"//"] ? [@"https:" stringByAppendingString:u] : u; }
 
 // Joins the pieces of a metadata line, dropping spacers and bullets that YouTube puts between them.
@@ -50,6 +54,7 @@ static NSString *FTJoin(NSArray *parts) {
     if (![i setType:FTGetString(t, @"contentType")]) return nil;
     i.itemId = FTGetString(t, @"onSelectCommand.watchEndpoint.videoId") ?: FTGetString(t, @"contentId");
     if (FTGet(t, @"onSelectCommand.reelWatchEndpoint")) i.isShort = YES;
+    i.startAt = [FTGetString(t, @"onSelectCommand.watchEndpoint.startTimeSeconds") doubleValue];
     if (i.kind != FTItemVideo) i.itemId = FTGetString(t, @"onSelectCommand.browseEndpoint.browseId") ?: i.itemId;
 
     id md = FTGet(t, @"metadata.tileMetadataRenderer");
@@ -118,6 +123,8 @@ static NSString *FTJoin(NSArray *parts) {
     id badge = FTFind(FTGet(t, @"contentImage"), @"thumbnailBadgeViewModel");
     i.badge = FTGetString(badge, @"text");
     if ([FTGetString(badge, @"badgeStyle") rangeOfString:@"LIVE"].length) i.live = YES;
+    i.progress = [FTGetString(FTFind(FTGet(t, @"contentImage"), @"thumbnailOverlayProgressBarViewModel"), @"startPercent") floatValue] / 100;
+    i.startAt = [FTGetString(t, @"rendererContext.commandContext.onTap.innertubeCommand.watchEndpoint.startTimeSeconds") doubleValue];
     return i.itemId && i.title ? i : nil;
 }
 @end
@@ -248,7 +255,44 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
         [related addObject:i];
     }
     w.related = related;
+
+    id panels = FTGet(json, @"engagementPanels");
+    if ([panels isKindOfClass:[NSArray class]]) for (id p in panels) {
+        id panel = FTGet(p, @"engagementPanelSectionListRenderer");
+        if (![FTGetString(panel, @"panelIdentifier") isEqualToString:@"comment-item-section"]) continue;
+        w.commentCount = FTText(FTGet(panel, @"header.engagementPanelTitleHeaderRenderer.contextualInfo"));
+        w.commentsToken = FTGetString(FTFind(FTGet(panel, @"content"), @"reloadContinuationData"), @"continuation");
+    }
     return w;
+}
+@end
+
+@implementation FTComment
++ (FTComment *)commentWithJSON:(id)c {
+    FTComment *r = [[FTComment alloc] init];
+    r.commentId = FTGetString(c, @"commentId");
+    r.author = FTText(FTGet(c, @"authorText")) ?: @"";
+    r.text = [FTText(FTGet(c, @"contentText")) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    r.date = FTText(FTGet(c, @"publishedTimeText")) ?: @"";
+    r.avatar = FTFixURL(FTGetString(c, @"authorThumbnail.thumbnails.0.url"));
+    r.likes = FTText(FTGet(c, @"voteCount"));
+    if ([r.likes isEqualToString:@"0"]) r.likes = nil;
+    r.replyCount = FTText(FTGet(c, @"repliesCount")) ?: FTGetString(c, @"replyCount");
+    if ([r.replyCount length] && ![r.replyCount isEqualToString:@"0"])
+        r.repliesToken = FTGetString(FTFind(FTGet(c, @"detailViewEndpoint"), @"reloadContinuationData"), @"continuation");
+    return r.commentId ? r : nil;
+}
++ (NSArray *)commentsWithJSON:(id)json next:(NSString **)next {
+    id section = FTGet(json, @"continuationContents.itemSectionContinuation");
+    if (!section) return nil;
+    NSMutableArray *out = [NSMutableArray array];
+    id list = FTGet(section, @"contents");
+    if ([list isKindOfClass:[NSArray class]]) for (id v in list) {
+        FTComment *c = [self commentWithJSON:FTGet(v, @"commentThreadRenderer.comment.commentRenderer") ?: FTGet(v, @"commentRenderer")];
+        if (c) [out addObject:c];
+    }
+    *next = FTContinuation(section);
+    return out;
 }
 @end
 

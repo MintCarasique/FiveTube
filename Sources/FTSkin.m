@@ -90,6 +90,80 @@ static void Clip(CGRect r, CGFloat radius) { [[UIBezierPath bezierPathWithRounde
     }) resizableImageWithCapInsets:UIEdgeInsetsMake(12, 12, 14, 12)]));
 }
 
+// Kept at every size in use: a ready picture is copied several times faster than a stretched one. Also called off the main thread.
++ (void)drawPrintAround:(CGRect)picture {
+    static NSMutableDictionary *images;
+    UIImage *i;
+    @synchronized (self) {
+        if (!images) images = [[NSMutableDictionary alloc] init];
+        CGFloat side = picture.size.width;
+        NSNumber *k = [NSNumber numberWithInt:(int)side];
+        i = [images objectForKey:k];
+        if (!i) {
+            i = Draw(CGSizeMake(side + 14, side + 14), NO, ^(CGContextRef c) {
+                CGRect paper = CGRectMake(4, 4, side + 6, side + 6);
+                CGContextSaveGState(c);
+                CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 3, [G(0, 0.7f) CGColor]);
+                [G(1, 1) set];
+                UIRectFill(paper);
+                CGContextRestoreGState(c);
+                [G(0, 0.16f) set];
+                UIRectFrameUsingBlendMode(paper, kCGBlendModeNormal);
+                [C(0x2B303B) set];
+                UIRectFill(CGRectInset(paper, 3, 3));
+            });
+            [images setObject:i forKey:k];
+        }
+    }
+    [i drawAtPoint:CGPointMake(picture.origin.x - 7, picture.origin.y - 7)];
+}
+
++ (UIImage *)tape {
+    FT_ONCE(([Draw(CGSizeMake(64, 9), NO, ^(CGContextRef c) {
+        CGContextSaveGState(c);
+        CGContextSetShadowWithColor(c, CGSizeZero, 7, [G(0, 0.7f) CGColor]);
+        [C(0xFBF9F3) set];
+        UIRectFill(CGRectMake(10, -20, 44, 49));
+        CGContextRestoreGState(c);
+        // The edges curl away from the light.
+        for (int i = 0; i < 14; i++) {
+            [[C(0x8A7F62) colorWithAlphaComponent:0.24f * (1 - i / 14.0f) * (1 - i / 14.0f)] set];
+            UIRectFillUsingBlendMode(CGRectMake(10 + i, 0, 1, 9), kCGBlendModeNormal);
+            UIRectFillUsingBlendMode(CGRectMake(53 - i, 0, 1, 9), kCGBlendModeNormal);
+        }
+    }) stretchableImageWithLeftCapWidth:31 topCapHeight:4]));
+}
+
++ (UIImage *)hole {
+    FT_ONCE((Draw(CGSizeMake(10, 10), NO, ^(CGContextRef c) {
+        [[self fabric] set];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 10, 10)] fill];
+    })));
+}
+
++ (UIImage *)slot:(BOOL)tape {
+    static UIImage *images[2];
+    if (images[tape]) return images[tape];
+    return images[tape] = [Draw(CGSizeMake(60, 30), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(0, 1, 60, 22);
+        CGContextSaveGState(c);
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [G(1, 0.35f) CGColor]);
+        [G(0, 1) set];
+        [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:11] fill];
+        CGContextRestoreGState(c);
+        CGContextSaveGState(c);
+        Clip(CGRectInset(r, 1, 1), 10);
+        Gradient(c, r, [NSArray arrayWithObjects:C(0x050607), C(0x15171A), C(0x2B2F35), nil], (CGFloat[]){0, 0.5f, 1});
+        CGContextRestoreGState(c);
+        if (!tape) return;
+        // The tape lies under this picture; near the slot it is still in the dark.
+        CGRect paper = CGRectMake(14, 12, 32, 18);
+        CGContextClearRect(c, paper);
+        UIRectClip(paper);
+        Gradient(c, paper, [NSArray arrayWithObjects:G(0, 0.6f), G(0, 0.18f), G(0, 0), nil], (CGFloat[]){0, 0.45f, 1});
+    }) stretchableImageWithLeftCapWidth:29 topCapHeight:0];
+}
+
 + (UIImage *)bezel {
     FT_ONCE(([Draw(CGSizeMake(48, 48), NO, ^(CGContextRef c) {
         CGContextSaveGState(c);
@@ -140,6 +214,85 @@ static void Glossy(CGContextRef c, UIBezierPath *shape, CGRect r, BOOL pressed, 
     }) stretchableImageWithLeftCapWidth:9 topCapHeight:0];
     [images setObject:i forKey:k];
     return i;
+}
+
++ (UIImage *)deck:(BOOL)alone {
+    static UIImage *images[2];
+    if (images[alone]) return images[alone];
+    return images[alone] = [Draw(CGSizeMake(16, 70), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(0, 0, 16, 66);
+        if (!alone) Gradient(c, CGRectMake(0, 66, 16, 4), [NSArray arrayWithObjects:G(0, 0.4f), G(0, 0), nil], NULL);
+        CGContextClipToRect(c, r);
+        UIRectCorner corners = UIRectCornerTopLeft | UIRectCornerTopRight | (alone ? UIRectCornerBottomLeft | UIRectCornerBottomRight : 0);
+        [[UIBezierPath bezierPathWithRoundedRect:r byRoundingCorners:corners cornerRadii:CGSizeMake(3, 3)] addClip];
+        Gradient(c, r, [NSArray arrayWithObjects:C(0x565C66), C(0x272B31), C(0x15171A), C(0x0F1114), nil], (CGFloat[]){0, 0.5f, 0.5f, 1});
+        [G(1, 0.35f) set];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, 16, 1), kCGBlendModeNormal);
+    }) stretchableImageWithLeftCapWidth:7 topCapHeight:0];
+}
+
++ (UIImage *)well {
+    FT_ONCE(([Draw(CGSizeMake(20, 51), NO, ^(CGContextRef c) {
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [G(1, 0.22f) CGColor]);
+        [C(0x050607) set];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 20, 50) cornerRadius:7] fill];
+    }) stretchableImageWithLeftCapWidth:9 topCapHeight:0]));
+}
+
++ (UIImage *)deckKey:(int)state corners:(UIRectCorner)outer {
+    static NSMutableDictionary *images;
+    if (!images) images = [[NSMutableDictionary alloc] init];
+    NSNumber *k = [NSNumber numberWithInt:(int)outer * 4 + state];
+    UIImage *i = [images objectForKey:k];
+    if (i) return i;
+    i = [Draw(CGSizeMake(16, 44), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(0, 0, 16, 44);
+        Clip(r, 2);
+        if (outer) [[UIBezierPath bezierPathWithRoundedRect:r byRoundingCorners:outer cornerRadii:CGSizeMake(5, 5)] addClip];
+        NSArray *colors = state ? [NSArray arrayWithObjects:C(0xA9AFB8), C(0xC3C8CF), C(0xB2B8C0), C(0xC5CAD1), nil]
+                                : [NSArray arrayWithObjects:C(0xFFFFFF), C(0xE3E6EA), C(0xC8CDD4), C(0xDFE3E8), nil];
+        Gradient(c, r, colors, (CGFloat[]){0, 0.5f, 0.5f, 1});
+        if (!state) {
+            // The front edge of a key that stands up.
+            [C(0x9AA1AB) set];
+            UIRectFill(CGRectMake(0, 41, 16, 3));
+            return;
+        }
+        Gradient(c, CGRectMake(0, 0, 16, 9), [NSArray arrayWithObjects:G(0, 0.5f), G(0, 0.16f), G(0, 0), nil], (CGFloat[]){0, 0.45f, 1});
+        [G(0, 0.18f) set];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, 1, 44), kCGBlendModeNormal);
+        UIRectFillUsingBlendMode(CGRectMake(15, 0, 1, 44), kCGBlendModeNormal);
+        if (state == 2) { [G(0, 0.16f) set]; UIRectFillUsingBlendMode(r, kCGBlendModeNormal); }
+    }) stretchableImageWithLeftCapWidth:7 topCapHeight:0];
+    [images setObject:i forKey:k];
+    return i;
+}
+
++ (UIImage *)lamp:(BOOL)lit {
+    static UIImage *images[2];
+    if (images[lit]) return images[lit];
+    return images[lit] = Draw(CGSizeMake(34, 18), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(8, 7, 18, 4);
+        UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:2];
+        CGContextSaveGState(c);
+        if (lit) CGContextSetShadowWithColor(c, CGSizeZero, 7, [C(0xFF4A3D) CGColor]);
+        else CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [G(1, 0.8f) CGColor]);
+        [C(lit ? 0xFF4A3D : 0x5B2A27) set];
+        [shape fill];
+        CGContextRestoreGState(c);
+        [shape addClip];
+        [(lit ? C(0xFFB3AB) : G(0, 0.45f)) set];
+        UIRectFillUsingBlendMode(CGRectMake(8, 7, 18, 1), kCGBlendModeNormal);
+    });
+}
+
++ (UIImage *)window {
+    FT_ONCE(([Draw(CGSizeMake(9, 9), NO, ^(CGContextRef c) {
+        [G(1, 0.28f) set];
+        UIRectFill(CGRectMake(0, 0, 9, 9));
+        [G(0, 1) set];
+        UIRectFill(CGRectMake(1, 1, 7, 7));
+    }) stretchableImageWithLeftCapWidth:4 topCapHeight:4]));
 }
 
 + (UIImage *)segmentDivider {
@@ -193,8 +346,9 @@ static void Glossy(CGContextRef c, UIBezierPath *shape, CGRect r, BOOL pressed, 
 }
 
 + (UIImage *)knob {
-    FT_ONCE((Draw(CGSizeMake(28, 30), NO, ^(CGContextRef c) {
-        CGRect r = CGRectMake(3, 2, 22, 22);
+    // The slider puts the middle of the picture on its track, so the shadow below needs the same room above.
+    FT_ONCE((Draw(CGSizeMake(28, 32), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(3, 5, 22, 22);
         CGContextSaveGState(c);
         CGContextSetShadowWithColor(c, CGSizeMake(0, 2), 3, [G(0, 0.8f) CGColor]);
         [C(0xC8CDD4) set];
