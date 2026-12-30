@@ -13,6 +13,9 @@
 "Library" = "Библиотека";
 "Try Again" = "Повторить";
 "Refresh" = "Обновить";
+"Pull to refresh" = "Потяните, чтобы обновить";
+"Release to refresh" = "Отпустите, чтобы обновить";
+"Refreshing…" = "Обновление…";
 "Videos you save while watching will appear here." = "Здесь появятся видео, которые вы сохраните на экране просмотра.";
 "You have not watched anything yet." = "Вы ещё ничего не смотрели.";
 "Subscribe to channels on their pages, or sign in to see your subscriptions." = "Подпишитесь на каналы на их страницах или войдите в аккаунт, чтобы увидеть свои подписки.";
@@ -26,7 +29,7 @@
 "Sports" = "Спорт";
 "Search" = "Поиск";
 "Search videos" = "Найти видео";
-"Account and Settings" = "Аккаунт и настройки";
+"Settings" = "Настройки";
 "Signed in" = "Вход выполнен";
 "You are not signed in" = "Вы не вошли в аккаунт";
 "Home, subscriptions and history come from your account." = "Главная, подписки и история загружаются из вашего аккаунта.";

@@ -22,7 +22,7 @@
 + (double)resume:(double)position length:(double)length { return position > 10 && length - position > 15 ? position : 0; }
 - (double)resumeAt:(double)length { return [FTItem resume:_startAt > 0 ? _startAt : _progress * length length:length]; }
 
-static NSString *FTFixURL(NSString *u) { return [u hasPrefix:@"//"] ? [@"https:" stringByAppendingString:u] : u; }
+NSString *FTFixURL(NSString *u) { return [u hasPrefix:@"//"] ? [@"https:" stringByAppendingString:u] : u; }
 
 // Joins the pieces of a metadata line, dropping spacers and bullets that YouTube puts between them.
 static NSString *FTJoin(NSArray *parts) {

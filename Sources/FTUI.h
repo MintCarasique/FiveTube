@@ -4,7 +4,7 @@
 typedef enum {
     FTIconNone, FTIconPlay, FTIconPause, FTIconForward, FTIconRewind, FTIconExpand, FTIconShrink, FTIconGear, FTIconCaptions, FTIconSound,
     FTIconHome, FTIconHeart, FTIconMusic, FTIconGame, FTIconNews, FTIconBall, FTIconBookmark, FTIconPerson, FTIconLike, FTIconDislike, FTIconExplore, FTIconRefresh, FTIconTV, FTIconComment,
-    FTIconNext, FTIconPrevious, FTIconEnqueue, FTIconQueued
+    FTIconNext, FTIconPrevious, FTIconEnqueue, FTIconQueued, FTIconCog
 } FTIcon;
 
 void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);

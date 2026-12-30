@@ -19,7 +19,8 @@
 - (id)initWithAction:(void (^)(NSString *))block {
     if (!(self = [super initWithFrame:CGRectMake(0, 0, 220, 44)])) return nil;
     _action = [block copy];
-    _field = [[UISearchBar alloc] initWithFrame:self.bounds];
+    // The bar keeps 5 clear points around its field: without them it ends as far from the edge as the keys on the left.
+    _field = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 225, 44)];
     _field.placeholder = FTStr(@"Search videos");
     _field.autocorrectionType = UITextAutocorrectionTypeNo;
     _field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -55,6 +56,8 @@
     _typed++;
     _field.text = _query;
     [_popover dismissPopoverAnimated:YES];
+    // Not from here: a page that becomes the first responder now would end the typing once more, without an end.
+    if (_left) dispatch_async(dispatch_get_main_queue(), _left);
 }
 - (void)typing {
     NSString *q = _field.text;

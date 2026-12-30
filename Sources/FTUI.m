@@ -50,6 +50,13 @@ void FTDrawIcon(FTIcon icon, CGRect b, UIColor *color) {
         case FTIconPrevious: M(19, 5); L(9, 12); L(19, 19); [p closePath]; [p fill]; UIRectFill(CGRectMake(5, 5, 3, 14)); return CGContextRestoreGState(c);
         case FTIconEnqueue: M(3, 5); L(21, 5); M(3, 11); L(13, 11); M(3, 17); L(9, 17); M(17, 12.5f); L(17, 21.5f); M(12.5f, 17); L(21.5f, 17); break;
         case FTIconQueued: M(3, 5); L(21, 5); M(3, 11); L(13, 11); M(3, 17); L(9, 17); M(12.5f, 17); L(15.5f, 20.5f); L(21.5f, 12.5f); break;
+        case FTIconCog:
+            for (int i = 0; i < 32; i++) {      // eight teeth, four corners each
+                static const CGFloat at[] = {-0.31f, -0.19f, 0.19f, 0.31f};
+                CGFloat a = (i / 4 + at[i % 4]) * (CGFloat)M_PI / 4, r = i % 4 == 1 || i % 4 == 2 ? 10 : 7.4f;
+                if (i) L(12 + r * sinf(a), 12 - r * cosf(a)); else M(12 + r * sinf(a), 12 - r * cosf(a));
+            }
+            [p closePath]; M(15.1f, 12); ARC(12, 12, 3.1f, 0, 2); break;
         case FTIconExplore: ARC(12, 12, 9, 0, 2); [p stroke]; [p removeAllPoints]; M(16.5, 7.5); L(13.5, 13.5); L(7.5, 16.5); L(10.5, 10.5); [p closePath]; fill = YES; break;
     }
 #undef M

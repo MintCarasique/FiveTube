@@ -16,6 +16,7 @@ static NSString *const kScope = @"http://gdata.youtube.com https://www.googleapi
     NSMutableArray *_waiting;       // blocks waiting for the refresh in flight
 }
 @property (nonatomic, copy, readwrite) NSString *accountName;
+@property (nonatomic, copy, readwrite) NSString *accountPhoto;
 @end
 
 @implementation FTAuth
@@ -31,6 +32,7 @@ static NSString *const kScope = @"http://gdata.youtube.com https://www.googleapi
     if ((self = [super init])) {
         _refresh = [self load];
         _accountName = [[NSUserDefaults standardUserDefaults] stringForKey:@"accountName"];
+        _accountPhoto = [[NSUserDefaults standardUserDefaults] stringForKey:@"accountPhoto"];
     }
     return self;
 }
@@ -170,8 +172,9 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     _attempt++;
     @synchronized(self) { _refresh = nil; _header = nil; }
     [self save:nil];
-    self.accountName = nil;
+    self.accountName = self.accountPhoto = nil;
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"accountName"];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"accountPhoto"];
     [[NSNotificationCenter defaultCenter] postNotificationName:FTAuthChanged object:nil];
 }
 
@@ -183,10 +186,15 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
 }
 
 - (void)loadAccount {
-    [FTAPI accountName:^(NSString *name) {
+    if (!self.signedIn) return;
+    [FTAPI account:^(NSString *name, NSString *photo) {
         if (!name || !self.signedIn) return;
+        if ([name isEqualToString:self.accountName] && (photo == self.accountPhoto || [photo isEqualToString:self.accountPhoto])) return;
         self.accountName = name;
-        [[NSUserDefaults standardUserDefaults] setObject:name forKey:@"accountName"];
+        self.accountPhoto = photo;
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        [d setObject:name forKey:@"accountName"];
+        if (photo) [d setObject:photo forKey:@"accountPhoto"]; else [d removeObjectForKey:@"accountPhoto"];
         [[NSNotificationCenter defaultCenter] postNotificationName:FTAuthChanged object:@"name"];
     }];
 }

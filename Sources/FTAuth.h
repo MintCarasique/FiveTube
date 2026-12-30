@@ -8,6 +8,8 @@ extern NSString *const FTAuthChanged;
 + (FTAuth *)shared;
 @property (nonatomic, readonly) BOOL signedIn;
 @property (nonatomic, copy, readonly) NSString *accountName;
+@property (nonatomic, copy, readonly) NSString *accountPhoto;   // address of the picture, nil when there is none
+- (void)loadAccount;            // asks for both; FTAuthChanged with an object says that they are new
 // All blocks are called on the main queue.
 - (void)beginWithCode:(void (^)(NSString *code, NSString *url))onCode done:(void (^)(NSError *error))done;
 - (void)cancel;

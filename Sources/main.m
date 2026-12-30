@@ -15,6 +15,14 @@
 @interface FTNav : UINavigationController
 @end
 @implementation FTNav
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIImageView *shade = [[UIImageView alloc] initWithImage:[FTSkin barShade]];
+    CGSize bar = self.navigationBar.bounds.size;
+    shade.frame = CGRectMake(0, bar.height, bar.width, 4);
+    shade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    [self.navigationBar addSubview:shade];
+}
 @end
 
 @interface FTTabs : UITabBarController

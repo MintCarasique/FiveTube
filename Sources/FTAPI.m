@@ -335,11 +335,11 @@ static NSError *FTNoStream(id j) {
 
 #pragma mark Account
 
-+ (void)accountName:(void (^)(NSString *))block {
++ (void)account:(void (^)(NSString *, NSString *))block {
     NSDictionary *mask = [NSDictionary dictionaryWithObjectsAndKeys:(id)kCFBooleanTrue, @"returnOwner", (id)kCFBooleanTrue, @"returnBrandAccounts", nil];
     [self tv:@"account/accounts_list" body:[NSDictionary dictionaryWithObject:mask forKey:@"accountReadMask"] mask:nil completion:^(id j, NSError *e) {
-        NSString *name = FTText(FTFind(j, @"accountName"));
-        FTMain(^{ block(name); });
+        NSString *name = FTText(FTFind(j, @"accountName")), *photo = FTFixURL(FTGetString(FTFind(j, @"accountPhoto"), @"thumbnails.0.url"));
+        FTMain(^{ block(name, photo); });
     }];
 }
 

@@ -16,6 +16,7 @@ NSString *FTGetString(id root, NSString *path);
 id FTFind(id root, NSString *key);
 // Text out of {simpleText}, {runs:[{text}]} or {content}.
 NSString *FTText(id node);
+NSString *FTFixURL(NSString *u);     // adds the "https:" that some addresses come without
 NSString *FTEscape(NSString *s);
 NSString *FTTimeString(double seconds);
 double FTSeconds(NSString *time);           // the way back, 0 for anything else

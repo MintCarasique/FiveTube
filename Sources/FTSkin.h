@@ -4,6 +4,7 @@
 // Everything is drawn once in code and cached, so scrolling only copies ready pictures.
 @interface FTSkin : NSObject
 + (UIImage *)navBar;              // smooth silver, like the iPad's own bars
++ (UIImage *)barShade;            // falls from it on the page, 4 high
 + (UIImage *)glossBar;            // the black tab bar
 + (UIColor *)fabric;
 + (UIColor *)print;               // white photo paper
@@ -35,6 +36,8 @@
 + (UIImage *)tubeCorner:(int)corner;                        // 22 across, laid over a square picture: 0 top left, 1 top right, 2 bottom left, 3 bottom right
 + (void)drawDigits:(NSString *)digits in:(CGRect)r;         // red, each 28 by 42, from the right
 + (NSArray *)noise;                                         // five pictures of a channel without a signal
+// A segment is a key 30 high with 7 clear points above and below: the control takes touches over 44.
++ (UIImage *)segment:(BOOL)on pressed:(BOOL)pressed;
 + (UIImage *)segmentDivider;
 + (UIImage *)backButton:(BOOL)pressed;
 + (UIImage *)glow;                // lamp behind the selected tab

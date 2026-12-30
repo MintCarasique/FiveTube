@@ -1,4 +1,5 @@
 #import "FTFeedVC.h"
+#import "FTPull.h"
 #import "FTAPI.h"
 #import "FTAuth.h"
 #import "FTCore.h"
@@ -23,9 +24,9 @@ NSDictionary *FTTextLook(CGFloat size, BOOL white) {
 
 UISegmentedControl *FTSegments(NSArray *titles, id target, SEL action) {
     UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:titles];
-    [s setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
-    [s setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
-    [s setBackgroundImage:[FTSkin key:1 pressed:NO height:30] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
+    [s setBackgroundImage:[FTSkin segment:NO pressed:NO] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+    [s setBackgroundImage:[FTSkin segment:NO pressed:YES] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
+    [s setBackgroundImage:[FTSkin segment:YES pressed:NO] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
     [s setDividerImage:[FTSkin segmentDivider] forLeftSegmentState:UIControlStateNormal rightSegmentState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
     [s setTitleTextAttributes:FTTextLook(13, NO) forState:UIControlStateNormal];
     [s setTitleTextAttributes:FTTextLook(13, YES) forState:UIControlStateSelected];
@@ -56,7 +57,7 @@ UISegmentedControl *FTSegments(NSArray *titles, id target, SEL action) {
 @implementation FTBarKey
 + (FTBarKey *)icon:(FTIcon)icon label:(NSString *)label target:(id)target action:(SEL)action {
     FTBarKey *b = [self buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(0, 0, 40, 44);
+    b.frame = CGRectMake(0, 0, 44, 44);
     [b setImage:FTIconImage(icon, 20, [FTTheme text]) forState:UIControlStateNormal];
     [b setBackgroundImage:[FTSkin key:0 pressed:NO height:30] forState:UIControlStateNormal];
     [b setBackgroundImage:[FTSkin key:0 pressed:YES height:30] forState:UIControlStateHighlighted];
@@ -91,7 +92,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     UIActivityIndicatorView *_spinner;
     UILabel *_message;
     FTButton *_retry, *_signIn;
-    UIBarButtonItem *_subscribe, *_refresh, *_busy, *_key;
+    UIBarButtonItem *_account, *_subscribe, *_refresh, *_busy, *_key;
+    FTPull *_pull;
     FTSearchBox *_box;
     UIBarButtonItem *_boxItem;
     BOOL _asked;                    // the user pressed "Refresh" and expects an answer
@@ -127,6 +129,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     return [FTSectionsVC sections:[NSArray arrayWithObjects:[self feed:@"FEtopics_music" heading:FTStr(@"Music")], [self feed:@"FEtopics_gaming" heading:FTStr(@"Gaming")],
                                    [self feed:@"FEtopics_news" heading:FTStr(@"News")], [self feed:@"FEtopics_sports" heading:FTStr(@"Sports")], nil] heading:FTStr(@"Explore")];
 }
++ (FTFeedVC *)results:(NSString *)query { return [[FTResultsVC alloc] initWithQuery:query]; }
 + (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:FTStr(@"Subscriptions")]; }
 + (FTFeedVC *)library {
     return [FTSectionsVC sections:[NSArray arrayWithObjects:[self make:FTFeedHistory browse:nil heading:FTStr(@"History")],
@@ -170,6 +173,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _table.dataSource = nil;
     _table = FTTable(self, CGRectZero);
     _table.contentInset = UIEdgeInsetsMake(8, 0, 8, 0);
+    __weak FTFeedVC *weak = self;
+    _pull = [[FTPull alloc] initWithTable:_table action:^{ [weak tapRefresh]; }];
     [self.view addSubview:_table];
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
     [self.view addSubview:_spinner];
@@ -192,17 +197,18 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         _boxItem = [[UIBarButtonItem alloc] initWithCustomView:_box];
     }
     if ([self.navigationController.viewControllers objectAtIndex:0] == self)
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:FTStr(@"Account") style:UIBarButtonItemStyleBordered target:self action:@selector(tapAccount)];
-    [self setKey:nil];
+        _account = [[UIBarButtonItem alloc] initWithCustomView:[FTBarKey icon:FTIconCog label:FTStr(@"Settings") target:self action:@selector(tapAccount)]];
+    self.navigationItem.leftItemsSupplementBackButton = YES;
     if ([self isChannel]) {
         _subscribe = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStyleBordered target:self action:@selector(toggleSubscription)];
-        [self setKey:_subscribe];
+        _subscribe.possibleTitles = [NSSet setWithObjects:FTStr(@"Subscribe"), FTStr(@"Subscribed"), nil];     // one width for both
         [self updateSubscribe];
+        [self showKey:nil];
     } else {
         _refresh = [[UIBarButtonItem alloc] initWithCustomView:[FTBarKey icon:FTIconRefresh label:FTStr(@"Refresh") target:self action:@selector(tapRefresh)]];
-        UIView *place = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 44)];
+        UIView *place = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 44, 44)];
         UIActivityIndicatorView *wheel = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
-        wheel.center = CGPointMake(20, 22);
+        wheel.center = CGPointMake(22, 22);
         [wheel startAnimating];
         [place addSubview:wheel];
         _busy = [[UIBarButtonItem alloc] initWithCustomView:place];
@@ -232,18 +238,25 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     [_table addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
 }
 
-// The search field is always in the corner; a page may have one key beside it.
-- (void)setKey:(UIBarButtonItem *)key {
+// The search field is always in the right corner, on a channel with "Subscribe" beside it. The other keys are on the left,
+// so that the middle stays free for a title or segments.
+- (void)showKey:(UIBarButtonItem *)key {
     if (key == _key && self.navigationItem.rightBarButtonItems) return;
     _key = key;
-    self.navigationItem.rightBarButtonItems = [NSArray arrayWithObjects:_boxItem, key, nil];
+    self.navigationItem.rightBarButtonItems = [NSArray arrayWithObjects:_boxItem, _subscribe, nil];
+    NSMutableArray *left = [NSMutableArray array];
+    if (_account) [left addObject:_account];
+    if (key) [left addObject:key];
+    self.navigationItem.leftBarButtonItems = left;
 }
-- (void)search:(NSString *)query { [self.navigationController pushViewController:[[FTResultsVC alloc] initWithQuery:query] animated:YES]; }
+- (void)search:(NSString *)query { [self.navigationController pushViewController:[FTFeedVC results:query] animated:YES]; }
 
 // The wheel takes the place of "Refresh" while the page on the screen is being replaced.
 - (void)updateRefresh {
     if (!_refresh) return;
-    [self setKey:![self canRefresh] ? nil : _loading && _page ? _busy : _refresh];
+    if (_pull.enabled != [self canRefresh]) _pull.enabled = [self canRefresh];
+    if (!_loading) [_pull close:YES];
+    [self showKey:![self canRefresh] ? nil : _loading && _page ? _busy : _refresh];
 }
 - (void)tapRefresh { _asked = YES; [self reload]; }
 
@@ -545,7 +558,9 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     }];
 }
 
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)d { [_pull released]; }
 - (void)scrollViewDidScroll:(UIScrollView *)s {
+    [_pull scrolled];
     if ([_rows count] && s.contentOffset.y > s.contentSize.height - s.bounds.size.height * 2) [self loadMore];
 }
 
@@ -556,6 +571,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     BOOL on = [[FTStore shared] isSubscribed:_browseId];
     _subscribe.title = on ? FTStr(@"Subscribed") : FTStr(@"Subscribe");
     [_subscribe setBackgroundImage:[FTSkin key:on pressed:NO height:30] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+    [_subscribe setBackgroundImage:[FTSkin key:on pressed:YES height:30] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
     [_subscribe setTitleTextAttributes:FTTextLook(12, on) forState:UIControlStateNormal];
 }
 
@@ -597,7 +613,6 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _kind = s->_kind;
     _browseId = s->_browseId;
 }
-- (BOOL)canRefresh { return NO; }   // there is no room for the key
 - (void)shortsChanged { _pages = nil; [super shortsChanged]; }
 - (void)authChanged:(NSNotification *)n { if (!n.object) _pages = nil; [super authChanged:n]; }
 
@@ -605,8 +620,17 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     [super viewDidLoad];
     _segments = FTSegments([_sections valueForKey:@"heading"], self, @selector(sectionChanged));
     _segments.selectedSegmentIndex = (NSInteger)_now;
-    _segments.frame = CGRectMake(0, 0, [_sections count] > 2 ? 340 : 260, 30);
+    _segments.frame = CGRectMake(0, 0, 288, 44);     // held upright, 300 would no longer stand in the middle
     self.navigationItem.titleView = _segments;
+    // Equal segments, unless a word would touch the edges of its own.
+    CGFloat all = 0, widest = 0, n = [_sections count];
+    CGFloat w[4] = {0};
+    for (NSUInteger i = 0; i < [_sections count] && i < 4; i++) {
+        w[i] = ceilf([[[_sections objectAtIndex:i] heading] sizeWithFont:[UIFont boldSystemFontOfSize:13]].width);
+        all += w[i];
+        widest = MAX(widest, w[i]);
+    }
+    if (widest + 16 > 288 / n) for (NSUInteger i = 0; i < [_sections count] && i < 4; i++) [_segments setWidth:floorf(w[i] + (288 - all) / n) forSegmentAtIndex:i];
 }
 // The history of the account grows with every video. A list being read is left alone.
 - (void)viewWillAppear:(BOOL)animated {
@@ -618,6 +642,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if (_page) [_pages setObject:_page forKey:[NSNumber numberWithUnsignedInteger:_now]];
     [self take:(NSUInteger)_segments.selectedSegmentIndex];
     _page = [self isLocal] ? nil : [_pages objectForKey:[NSNumber numberWithUnsignedInteger:_now]];
+    [_pull close:NO];
     [_table setContentOffset:CGPointMake(0, -_table.contentInset.top)];
     _request++;                     // an answer for the section just left is dropped
     _loading = NO;
@@ -627,6 +652,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _moreRetry.hidden = YES;
     [self buildRows];
     [_spinner stopAnimating];
+    [self updateRefresh];
     if (!_page) [self reload];
 }
 @end
@@ -696,13 +722,14 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         window.modalPresentationStyle = UIModalPresentationFormSheet;
         account.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:account action:@selector(tapDone)];
     }
+    [[FTAuth shared] loadAccount];      // the name or the picture may have changed
     if (!window.presentingViewController) [page presentViewController:window animated:YES completion:nil];
     return account;
 }
 - (void)tapDone { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (id)init {
     if ((self = [super init])) {
-        self.heading = FTStr(@"Account and Settings");
+        self.heading = FTStr(@"Settings");
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:FTAuthChanged object:nil];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:FTUpdateChanged object:nil];
     }
@@ -760,7 +787,27 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     return s == 0 ? _help : s == 1 ? FTStr(@"The first iPad plays video up to 720p.") : s == 3 ? [FTUpdate shared].status : nil;
 }
 - (BOOL)isCode:(NSIndexPath *)ip { return ip.section == 0 && ip.row == 1 && _code; }
-- (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip { return [self isCode:ip] ? 84 : 44; }
+- (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip { return [self isCode:ip] ? 84 : [self isPerson:ip] ? 60 : 44; }
+
+// Whoever is signed in, with the picture of the account as a print. A person stands in for a picture that is missing.
+- (BOOL)isPerson:(NSIndexPath *)ip { return ip.section == 0 && ip.row == 0 && [FTAuth shared].signedIn; }
+- (void)addPhoto:(UITableViewCell *)c {
+    static const CGRect place = {{6, 6}, {36, 36}};
+    static UIImage *print;
+    if (!print) {
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(48, 48), NO, 0);
+        [FTSkin drawPrintAround:place];
+        [FTIconImage(FTIconPerson, 28, [UIColor colorWithRed:0.71f green:0.73f blue:0.76f alpha:1]) drawAtPoint:CGPointMake(10, 10)];
+        print = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    c.imageView.image = print;
+    FTAvatar *photo = [[FTAvatar alloc] initWithFrame:place];
+    photo.opaque = NO;
+    photo.backgroundColor = [UIColor clearColor];
+    photo.url = [FTAuth shared].accountPhoto;
+    [c.imageView addSubview:photo];
+}
 
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
@@ -768,6 +815,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if (ip.section == 0) {
         if (ip.row == 0) {
             c.textLabel.text = _status;
+            if ([self isPerson:ip]) [self addPhoto:c];
             if (_waiting) {
                 UIActivityIndicatorView *w = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
                 [w startAnimating];

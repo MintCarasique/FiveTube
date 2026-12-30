@@ -10,6 +10,7 @@
 #import "FTProxy.h"
 #import "FTQueue.h"
 #import "FTQueueView.h"
+#import "FTSearch.h"
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
@@ -44,6 +45,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
     FTCommentsView *_comments;
     FTQueueView *_queue;
     UISegmentedControl *_lists;
+    FTSearchBox *_box;
     FTSeam *_seam;
     FTList _list;                   // the one that shows
     NSArray *_shown;                // the related videos in the list
@@ -121,9 +123,16 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
     _lists.selectedSegmentIndex = _list;
     _seam = [[FTSeam alloc] initWithFrame:CGRectZero];
     for (UIView *v in [NSArray arrayWithObjects:_details, _deck, _related, _queue, _comments, _seam, _lists, _player, nil]) [self.view addSubview:v];
+    if (!_box) {
+        _box = [[FTSearchBox alloc] initWithAction:^(NSString *q) { [weak.navigationController pushViewController:[FTFeedVC results:q] animated:YES]; }];
+        _box.left = ^{ [weak listen]; };
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:_box];
+    }
     [self showInfo];
     [self showQueueKeys];
 }
+// The keys of the headphones reach the page only while nobody types.
+- (void)listen { if (_active) [self becomeFirstResponder]; }
 
 - (void)viewDidUnload {
     // iOS 5 calls this for covered pages when memory is short.
@@ -182,7 +191,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
     if (!alone) _details.frame = CGRectMake(12, y + 2 + deck, w - 24, dh - deck - 16);
     CGRect list = wide ? CGRectMake(w, 0, b.size.width - w, b.size.height) : CGRectMake(0, y + dh, w, b.size.height - y - dh);
     CGFloat top = wide ? 12 : 4;
-    _lists.frame = CGRectMake(list.origin.x + floorf((list.size.width - 352) / 2), list.origin.y + top, 352, 30);
+    _lists.frame = CGRectMake(list.origin.x + floorf((list.size.width - 352) / 2), list.origin.y + top - 7, 352, 44);
     _seam.frame = CGRectMake(list.origin.x, list.origin.y + top + 38, list.size.width, 2);
     CGFloat head = top + 44;
     _seam.hidden = _list == FTListComments;             // the comments have a slot in its place
@@ -512,7 +521,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
 - (void)setFull:(BOOL)full {
     _full = full;
     _player.fullscreen = full;
-    if (full) { [self coverScreen]; return; }
+    if (full) { [_box leave]; [self coverScreen]; return; }
     [[UIApplication sharedApplication] setStatusBarHidden:NO withAnimation:UIStatusBarAnimationNone];
     // The bars take their place below the status bar again.
     [self.navigationController setNavigationBarHidden:YES animated:NO];

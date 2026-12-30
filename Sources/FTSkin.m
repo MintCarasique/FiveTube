@@ -41,6 +41,12 @@ static void Clip(CGRect r, CGFloat radius) { [[UIBezierPath bezierPathWithRounde
     })));
 }
 
++ (UIImage *)barShade {
+    FT_ONCE((Draw(CGSizeMake(8, 4), NO, ^(CGContextRef c) {
+        Gradient(c, CGRectMake(0, 0, 8, 4), [NSArray arrayWithObjects:G(0, 0.4f), G(0, 0), nil], NULL);
+    })));
+}
+
 + (UIImage *)glossBar {
     FT_ONCE((Draw(CGSizeMake(8, 49), YES, ^(CGContextRef c) {
         [C(0x0C0E11) set]; UIRectFill(CGRectMake(0, 0, 8, 49));
@@ -538,8 +544,15 @@ static void Disc(CGContextRef c, CGPoint p, CGFloat r, NSArray *colors, UIColor 
     return frames = a;
 }
 
++ (UIImage *)segment:(BOOL)on pressed:(BOOL)pressed {
+    static UIImage *images[2][2];
+    if (!images[on][pressed]) images[on][pressed] = [Draw(CGSizeMake(20, 44), NO, ^(CGContextRef c) {
+        [[self key:on pressed:pressed height:30] drawInRect:CGRectMake(0, 7, 20, 30)];
+    }) stretchableImageWithLeftCapWidth:9 topCapHeight:0];
+    return images[on][pressed];
+}
 + (UIImage *)segmentDivider {
-    FT_ONCE((Draw(CGSizeMake(1, 30), NO, ^(CGContextRef c) { [C(0x5C636D) set]; UIRectFill(CGRectMake(0, 0, 1, 29)); })));
+    FT_ONCE((Draw(CGSizeMake(1, 44), NO, ^(CGContextRef c) { [C(0x5C636D) set]; UIRectFill(CGRectMake(0, 7, 1, 29)); })));
 }
 
 + (UIImage *)backButton:(BOOL)pressed {
