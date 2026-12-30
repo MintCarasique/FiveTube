@@ -57,11 +57,22 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Download the packages
         run: gh run download "$GITHUB_RUN_ID" --name FiveTube
       - name: Publish the release
         run: |
-          cat > notes.md <<'NOTES'
+          awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v { p = 1; next } /^## / { p = 0 } p' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md says nothing about ${GITHUB_REF_NAME#v}"
+            exit 1
+          fi
+          cat >> notes.md <<'NOTES'
+
+          ### Install
+
           For a jailbroken first-generation iPad with iOS 5.
 
           - **FiveTube.ipa**: needs AppSync for iOS 5, installs over USB.
