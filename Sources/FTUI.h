@@ -2,7 +2,7 @@
 #import <UIKit/UIKit.h>
 
 typedef enum {
-    FTIconNone, FTIconPlay, FTIconPause, FTIconForward, FTIconRewind, FTIconExpand, FTIconShrink, FTIconGear, FTIconCaptions,
+    FTIconNone, FTIconPlay, FTIconPause, FTIconForward, FTIconRewind, FTIconExpand, FTIconShrink, FTIconGear, FTIconCaptions, FTIconSound,
     FTIconHome, FTIconHeart, FTIconMusic, FTIconGame, FTIconNews, FTIconBall, FTIconBookmark, FTIconPerson, FTIconLike, FTIconDislike, FTIconExplore, FTIconRefresh
 } FTIcon;
 

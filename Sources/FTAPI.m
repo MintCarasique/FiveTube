@@ -199,7 +199,7 @@ static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilitySt
         [body setObject:[NSDictionary dictionaryWithObject:[NSDictionary dictionaryWithObjectsAndKeys:timestamp, @"signatureTimestamp", @"HTML5_PREF_WANTS", @"html5Preference", nil]
                                                     forKey:@"contentPlaybackContext"] forKey:@"playbackContext"];
         [self tv:@"player" client:FTClientTVOld body:body
-            mask:@"playabilityStatus(status,reason),streamingData(hlsManifestUrl,formats(itag,url,signatureCipher,height),adaptiveFormats(itag,url,signatureCipher,mimeType,width,height,fps,bitrate,indexRange,isDrc,audioTrack.audioIsDefault)),videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
+            mask:@"playabilityStatus(status,reason),streamingData(hlsManifestUrl,formats(itag,url,signatureCipher,height),adaptiveFormats(itag,url,signatureCipher,mimeType,width,height,fps,bitrate,indexRange,isDrc,audioTrack(id,displayName,audioIsDefault))),videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
       visitor:nil completion:^(id j, NSError *e) {
             if (!j) { FTMain(^{ block(nil, e); }); return; }
             FTStream *s = [self streamWithJSON:j];
@@ -228,9 +228,10 @@ static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilitySt
     }];
 }
 
-// Separate picture and sound that this iPad plays, for openParts: of FTProxy. The sound is the last one.
+// Separate picture and sound that this iPad plays, for openParts: of FTProxy. The original sound is the last one.
 + (NSArray *)partsWithJSON:(id)j {
     id formats = FTGet(j, @"streamingData.adaptiveFormats"), sound = nil;
+    NSMutableArray *dubs = [NSMutableArray array];
     if (![formats isKindOfClass:[NSArray class]]) return nil;
     NSMutableArray *chosen = [NSMutableArray array], *parts = [NSMutableArray array];
     for (id f in formats) {
@@ -238,21 +239,39 @@ static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilitySt
         if ([FTGetString(f, @"itag") intValue] == 140 && ![FTGet(f, @"isDrc") boolValue]) {
             // Dubbed videos have a sound for each language.
             if (!sound || [FTGet(f, @"audioTrack.audioIsDefault") boolValue]) sound = f;
+            if (FTGetString(f, @"audioTrack.id")) [dubs addObject:f];
         } else if ([type rangeOfString:@"avc1"].length &&
                    [FTProxy canPlayWidth:[FTGetString(f, @"width") intValue] height:[FTGetString(f, @"height") intValue] fps:[FTGetString(f, @"fps") doubleValue]]) {
             [chosen addObject:f];
         }
     }
     if (!sound || ![chosen count]) return nil;
+    // The same language can be listed twice.
+    NSMutableSet *known = [NSMutableSet setWithObject:FTGetString(sound, @"audioTrack.id") ?: @""];
+    for (id f in [NSArray arrayWithArray:dubs]) {
+        NSString *identity = FTGetString(f, @"audioTrack.id");
+        if ([known containsObject:identity]) [dubs removeObject:f]; else [known addObject:identity];
+    }
+    [chosen addObjectsFromArray:dubs];
     [chosen addObject:sound];
     for (id f in chosen) {
         NSArray *type = [FTGetString(f, @"mimeType") componentsSeparatedByString:@"\""];       // video/mp4; codecs="..."
         long long index = [FTGetString(f, @"indexRange.end") longLongValue];
-        NSString *address = index && [type count] > 1 ? [[FTSolver shared] addressOf:f] : nil;
-        if (!address) { if (f == sound) return nil; continue; }
-        [parts addObject:[NSDictionary dictionaryWithObjectsAndKeys:address, @"address", [type objectAtIndex:1], @"codecs",
+        BOOL dub = [dubs containsObject:f];
+        NSString *address = index && [type count] > 1 && !dub ? [[FTSolver shared] addressOf:f] : nil;
+        if (!address && !dub) { if (f == sound) return nil; continue; }
+        if (dub && (!index || [type count] < 2)) continue;
+        NSMutableDictionary *part = [NSMutableDictionary dictionaryWithObjectsAndKeys:dub ? f : address, dub ? @"format" : @"address", [type objectAtIndex:1], @"codecs",
                           [NSNumber numberWithInt:[FTGetString(f, @"width") intValue]], @"width", [NSNumber numberWithInt:[FTGetString(f, @"height") intValue]], @"height",
-                          [NSNumber numberWithInt:[FTGetString(f, @"bitrate") intValue]], @"bitrate", [NSNumber numberWithLongLong:index + 1], @"index", nil]];
+                          [NSNumber numberWithInt:[FTGetString(f, @"bitrate") intValue]], @"bitrate", [NSNumber numberWithLongLong:index + 1], @"index", nil];
+        if (dub || f == sound) {
+            NSString *identity = FTGetString(f, @"audioTrack.id") ?: @"";       // en-US.4
+            [part setObject:identity forKey:@"id"];
+            [part setObject:[[identity componentsSeparatedByString:@"."] objectAtIndex:0] forKey:@"language"];
+            [part setObject:FTGetString(f, @"audioTrack.displayName") ?: @"" forKey:@"name"];
+            [part setObject:[NSNumber numberWithBool:f == sound] forKey:@"original"];
+        }
+        [parts addObject:part];
     }
     return [parts count] > 1 ? parts : nil;
 }

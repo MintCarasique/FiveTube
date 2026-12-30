@@ -255,7 +255,7 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     _reported = 0;
     _height = 0;
     [_player waiting];
-    _player.hasCaptions = _player.hasQualities = NO;
+    _player.hasCaptions = _player.hasSounds = _player.hasQualities = NO;
     _player.live = NO;
     [_details setContentOffset:CGPointZero];
     [self showInfo];
@@ -277,7 +277,7 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
 - (void)loadStreamAt:(double)position {
     NSUInteger request = _request;
     [_player waiting];
-    _player.hasQualities = NO;
+    _player.hasSounds = _player.hasQualities = NO;
     [FTAPI stream:_item.itemId preparing:^{
         if (request == self->_request) [self->_player waitingFor:FTStr(@"Preparing videos that need your account. This takes about half a minute and is repeated only when YouTube updates its player.")];
     } completion:^(FTStream *stream, NSError *e) {
@@ -294,6 +294,8 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
             if (!heights) { [self->_player fail:[e2 localizedDescription]]; return; }
             self->_heights = heights;
             self->_player.hasQualities = YES;
+            self->_player.hasSounds = !stream.file && [[FTProxy shared].sounds count] > 1;
+            [FTProxy shared].sound = [[self usualSound] objectForKey:@"id"];
             // The setting is an upper limit: take the best quality that fits under it.
             int limit = (int)[[NSUserDefaults standardUserDefaults] integerForKey:@"quality"];
             if (limit && !self->_height) {
@@ -486,6 +488,64 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
         self->_height = [[values objectAtIndex:(NSUInteger)i] intValue];
         double at = self->_stream.live ? 0 : self->_player.position;
         [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:at];
+    } closed:^{ [player hideSoon]; }];
+}
+
+// es-419 -> es
+static NSString *Family(NSString *language) { return [[language componentsSeparatedByString:@"-"] objectAtIndex:0]; }
+
+// The dub in the language chosen last time, for any video that has it. nil: the original.
+- (NSDictionary *)usualSound {
+    NSString *language = [[NSUserDefaults standardUserDefaults] stringForKey:@"sound"];
+    NSArray *sounds = [FTProxy shared].sounds;
+    if (!language) return nil;
+    for (NSDictionary *s in sounds) if ([[s objectForKey:@"language"] isEqual:language]) return s;
+    // es-419 will do for es, and the other way round.
+    for (NSDictionary *s in sounds) if ([Family([s objectForKey:@"language"]) isEqual:Family(language)]) return s;
+    return nil;
+}
+
+// The original, the dub in the language of the iPad, then the others by name.
+- (NSArray *)sortedSounds {
+    NSString *own = Family([[NSLocale preferredLanguages] objectAtIndex:0]);
+    NSLocale *locale = [[NSLocale alloc] initWithLocaleIdentifier:own];
+    NSMutableArray *list = [NSMutableArray array];
+    NSCountedSet *families = [NSCountedSet set];
+    for (NSDictionary *s in [FTProxy shared].sounds) [families addObject:Family([s objectForKey:@"language"])];
+    for (NSDictionary *s in [FTProxy shared].sounds) {
+        // The country matters only next to another sound in the same language.
+        NSString *language = [s objectForKey:@"language"], *shown = [families countForObject:Family(language)] > 1 ? language : Family(language);
+        NSString *name = [locale displayNameForKey:NSLocaleIdentifier value:[shown stringByReplacingOccurrencesOfString:@"-" withString:@"_"]];
+        if (![name length]) name = [s objectForKey:@"name"];
+        BOOL original = [[s objectForKey:@"original"] boolValue];
+        if (original) name = [NSString stringWithFormat:FTStr(@"Original: %@"), name];
+        else if ([name length]) name = [[[name substringToIndex:1] uppercaseString] stringByAppendingString:[name substringFromIndex:1]];
+        // Two sounds in one language differ in YouTube's own names.
+        if ([[list valueForKey:@"title"] containsObject:name]) name = [s objectForKey:@"name"];
+        NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:s];
+        [d setObject:[NSNumber numberWithInt:original ? 0 : [language isEqual:own] ? 1 : 2] forKey:@"order"];
+        [d setObject:name forKey:@"title"];
+        [list addObject:d];
+    }
+    return [list sortedArrayUsingDescriptors:[NSArray arrayWithObjects:[NSSortDescriptor sortDescriptorWithKey:@"order" ascending:YES],
+            [NSSortDescriptor sortDescriptorWithKey:@"title" ascending:YES selector:@selector(localizedCaseInsensitiveCompare:)], nil]];
+}
+
+- (void)playerDidTapSound:(FTPlayerView *)p {
+    NSArray *sounds = [self sortedSounds];
+    if (![sounds count]) return;
+    NSString *chosen = [FTProxy shared].sound;
+    NSUInteger now = chosen ? [[sounds valueForKey:@"id"] indexOfObject:chosen] : 0;
+    if (now == NSNotFound) now = 0;
+    NSUInteger request = _request;
+    __weak FTPlayerView *player = p;
+    [FTMenu showFrom:p.soundButton title:FTStr(@"Sound") options:[sounds valueForKey:@"title"] selected:(NSInteger)now choose:^(NSInteger i) {
+        if (request != self->_request || i == (NSInteger)now) return;
+        NSDictionary *s = [sounds objectAtIndex:(NSUInteger)i];
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        if ([[s objectForKey:@"original"] boolValue]) [d removeObjectForKey:@"sound"]; else [d setObject:[s objectForKey:@"language"] forKey:@"sound"];
+        [FTProxy shared].sound = [s objectForKey:@"id"];
+        [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:self->_stream.live ? 0 : self->_player.position];
     } closed:^{ [player hideSoon]; }];
 }
 

@@ -61,6 +61,8 @@
 "Full screen" = "На весь экран";
 "Exit full screen" = "Выйти из полного экрана";
 "Subtitles" = "Субтитры";
+"Sound" = "Звук";
+"Original: %@" = "Оригинал: %@";
 "Could not play the video. %@" = "Не удалось воспроизвести видео. %@";
 "The connection was lost." = "Соединение прервалось.";
 "Live" = "Эфир";

@@ -17,7 +17,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     UIView *_controls, *_bottom;
     UISlider *_slider;
     UILabel *_now, *_total, *_caption, *_error;
-    FTButton *_playButton, *_back10, *_forward10, *_full, *_quality, *_cc, *_retry;
+    FTButton *_playButton, *_back10, *_forward10, *_full, *_quality, *_cc, *_sound, *_retry;
     UIActivityIndicatorView *_spinner;
     NSUInteger _hideToken, _loadToken;
     NSUInteger _cueIndex;
@@ -70,8 +70,10 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _quality.accessibilityLabel = FTStr(@"Quality");
     _cc = [FTButton icon:FTIconCaptions label:nil target:self action:@selector(tapCaptions)];
     _cc.accessibilityLabel = FTStr(@"Subtitles");
+    _sound = [FTButton icon:FTIconSound label:nil target:self action:@selector(tapSound)];
+    _sound.accessibilityLabel = FTStr(@"Sound");
     for (UIView *v in [NSArray arrayWithObjects:_playButton, _back10, _forward10, _bottom, nil]) [_controls addSubview:v];
-    for (UIView *v in [NSArray arrayWithObjects:_slider, _now, _total, _full, _quality, _cc, nil]) [_bottom addSubview:v];
+    for (UIView *v in [NSArray arrayWithObjects:_slider, _now, _total, _full, _quality, _cc, _sound, nil]) [_bottom addSubview:v];
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
     [self addSubview:_spinner];
@@ -83,7 +85,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _retry.filled = YES;
     _retry.hidden = YES;
     [self addSubview:_retry];
-    self.hasCaptions = self.hasQualities = NO;
+    self.hasCaptions = self.hasSounds = self.hasQualities = NO;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(voiceOverChanged) name:UIAccessibilityVoiceOverStatusChanged object:nil];
     return self;
 }
@@ -107,7 +109,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _retry.frame = CGRectMake(c.x - 70, c.y + 12, 140, 44);
     _bottom.frame = CGRectMake(0, b.size.height - 49, b.size.width, 49);
     CGFloat right = b.size.width - 4;
-    for (FTButton *x in [NSArray arrayWithObjects:_full, _quality, _cc, nil]) {
+    for (FTButton *x in [NSArray arrayWithObjects:_full, _quality, _cc, _sound, nil]) {
         if (x.hidden) continue;
         x.frame = CGRectMake(right - 44, 2, 44, 44);
         right -= 46;
@@ -142,6 +144,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 - (BOOL)playing { return _wantsPlay; }
 - (UIView *)qualityButton { return _quality; }
 - (UIView *)captionsButton { return _cc; }
+- (UIView *)soundButton { return _sound; }
 
 - (void)load:(NSURL *)url at:(double)seconds {
     [self dropItem];
@@ -402,6 +405,7 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
 #pragma mark Controls
 
 - (void)setHasCaptions:(BOOL)h { _hasCaptions = h; _cc.hidden = !h; [self setNeedsLayout]; }
+- (void)setHasSounds:(BOOL)h { _hasSounds = h; _sound.hidden = !h; [self setNeedsLayout]; }
 - (void)setHasQualities:(BOOL)h { _hasQualities = h; _quality.hidden = !h; [self setNeedsLayout]; }
 - (void)setFullscreen:(BOOL)f {
     _fullscreen = f;
@@ -435,6 +439,7 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
 }
 - (void)tapFull { [_delegate playerDidTapFullscreen:self]; [self hideSoon]; }
 - (void)tapQuality { _hideToken++; [_delegate playerDidTapQuality:self]; }
+- (void)tapSound { _hideToken++; [_delegate playerDidTapSound:self]; }
 - (void)tapCaptions { _hideToken++; [_delegate playerDidTapCaptions:self]; }
 - (void)tapRetry { [_delegate playerDidTapRetry:self]; }
 @end

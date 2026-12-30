@@ -30,6 +30,8 @@ void FTDrawIcon(FTIcon icon, CGRect b, UIColor *color) {
         case FTIconShrink: M(4, 9); L(9, 9); L(9, 4); M(15, 4); L(15, 9); L(20, 9); M(20, 15); L(15, 15); L(15, 20); M(9, 20); L(9, 15); L(4, 15); break;
         case FTIconGear: M(4, 7); L(20, 7); M(4, 17); L(20, 17); [p stroke]; [p removeAllPoints]; ARC(9, 7, 3, 0, 2); [p closePath]; M(18, 17); ARC(15, 17, 3, 0, 2); fill = YES; break;
         case FTIconCaptions: [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3, 5, 18, 14) cornerRadius:2]]; M(7, 11); L(11, 11); M(14, 11); L(17, 11); M(7, 15); L(9, 15); M(12, 15); L(17, 15); break;
+        case FTIconSound: ARC(9, 8, 3.5f, 0, 2); M(2.5f, 20); [p addCurveToPoint:CGPointMake(15.5f, 20) controlPoint1:CGPointMake(3, 13) controlPoint2:CGPointMake(15, 13)];
+            M(16.2f, 4.8f); ARC(13, 8, 4.5f, -0.25f, 0.25f); M(18.7f, 2.3f); ARC(13, 8, 8, -0.25f, 0.25f); break;
         case FTIconHome: M(4, 11); L(12, 4); L(20, 11); M(6, 10); L(6, 20); L(18, 20); L(18, 10); break;
         case FTIconHeart: M(12, 20); [p addCurveToPoint:CGPointMake(12, 7) controlPoint1:CGPointMake(-2, 11) controlPoint2:CGPointMake(7, 0)];
             [p addCurveToPoint:CGPointMake(12, 20) controlPoint1:CGPointMake(17, 0) controlPoint2:CGPointMake(26, 11)]; break;
@@ -852,6 +854,11 @@ static FTMenu *current;     // the system keeps neither the popover nor its dele
     return c;
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip { _choose(ip.row); }
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (_selected > 0 && _selected < (NSInteger)[_options count])
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:_selected inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+}
 @end
 
 @implementation FTMenu

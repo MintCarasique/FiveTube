@@ -8,9 +8,14 @@
 + (FTProxy *)shared;
 // Loads the YouTube master playlist. `heights` lists the qualities the iPad can play. Main queue.
 - (void)open:(NSString *)master completion:(void (^)(NSArray *heights, NSError *error))block;
-// The same for fragmented MP4 files, H.264 of several heights and one AAC. Dictionaries with the keys address,
-// codecs, width, height (0 for the sound), bitrate, index (where the index of the file ends). Returns the heights.
+// The same for fragmented MP4 files, H.264 of several heights and AAC. Dictionaries with the keys address,
+// codecs, width, height (0 for a sound), bitrate, index (where the index of the file ends). Returns the heights.
+// Sounds also have the keys of `sounds`, and may have a format for FTSolver in place of the address.
 - (NSArray *)openParts:(NSArray *)parts;
+// The languages of the open video: {id, language, name, original}. Dubbed videos have several, in YouTube's order.
+@property (nonatomic, readonly) NSArray *sounds;
+// The id of the one that urlForHeight: plays from now on; nil or an unknown one = the original.
+@property (nonatomic, copy) NSString *sound;
 + (BOOL)canPlayWidth:(int)w height:(int)h fps:(double)fps;
 // The same for a single MP4 file with H.264 and AAC.
 - (void)openFile:(NSString *)address height:(int)height;

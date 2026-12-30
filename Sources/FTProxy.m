@@ -2,6 +2,7 @@
 #import "FTAPI.h"
 #import "FTCore.h"
 #import "FTNet.h"
+#import "FTSolver.h"
 #import "remux.h"
 #import <arpa/inet.h>
 #import <sys/socket.h>
@@ -22,6 +23,7 @@
 @interface FTPlaylist : NSObject {
 @public
     NSString *url, *prefix, *ext;
+    NSDictionary *format;            // gives the url when it is first needed: solving takes the A4 a while
     NSMutableDictionary *segments;   // sequence number -> address without the common prefix
     // For an MP4 file, whose parts are converted into segments:
     long long index;                 // where its index ends, 0 for a real playlist
@@ -108,7 +110,9 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
     NSString *_token;               // keeps other apps on the device out
     NSArray *_variants;             // FTVariant, one per quality
     NSMutableDictionary *_playlists;
-    NSMutableDictionary *_audioNames;
+    NSDictionary *_audioNames;      // group -> id of a sound -> name of its playlist
+    NSArray *_sounds;
+    NSString *_sound;
     NSString *_file;                // set instead of the playlists
 }
 @end
@@ -320,7 +324,7 @@ static NSDictionary *FTAttributes(NSString *line) {
 }
 
 - (void)openFile:(NSString *)address height:(int)height {
-    @synchronized(self) { _file = [address copy]; _variants = nil; _playlists = nil; _audioNames = nil; }
+    @synchronized(self) { _file = [address copy]; _variants = nil; _playlists = nil; _audioNames = nil; _sounds = nil; _sound = nil; }
 }
 
 // The A4 decodes H.264 up to 1280x720 at 30 fps.
@@ -330,13 +334,19 @@ static NSDictionary *FTAttributes(NSString *line) {
 
 - (NSArray *)openParts:(NSArray *)parts {
     NSMutableDictionary *best = [NSMutableDictionary dictionary], *playlists = [NSMutableDictionary dictionary];
-    NSString *session = FTRandomHex(4), *sound = [session stringByAppendingString:@"a0"], *soundCodecs = nil;
+    NSString *session = FTRandomHex(4), *soundCodecs = nil;
+    NSMutableArray *sounds = [NSMutableArray array];
+    NSMutableDictionary *names = [NSMutableDictionary dictionary];
     int soundRate = 0;
     for (NSDictionary *d in parts) {
         if ([[d objectForKey:@"height"] intValue]) continue;
         FTPlaylist *p = [self playlist:[d objectForKey:@"address"] ext:@"aac"];
         p->index = [[d objectForKey:@"index"] longLongValue];
-        [playlists setObject:p forKey:sound];
+        p->format = [d objectForKey:@"format"];
+        NSString *name = [NSString stringWithFormat:@"%@a%lu", session, (unsigned long)[sounds count]];
+        [playlists setObject:p forKey:name];
+        [names setObject:name forKey:[d objectForKey:@"id"]];
+        [sounds addObject:d];
         soundCodecs = [d objectForKey:@"codecs"];
         soundRate = [[d objectForKey:@"bitrate"] intValue];
     }
@@ -360,7 +370,9 @@ static NSDictionary *FTAttributes(NSString *line) {
         _file = nil;
         _variants = [best objectsForKeys:heights notFoundMarker:[NSNull null]];
         _playlists = playlists;
-        _audioNames = [NSMutableDictionary dictionaryWithObject:sound forKey:@"sound"];
+        _audioNames = [NSDictionary dictionaryWithObject:names forKey:@"sound"];
+        _sounds = sounds;
+        _sound = nil;
     }
     return heights;
 }
@@ -377,7 +389,8 @@ static NSDictionary *FTAttributes(NSString *line) {
 }
 
 - (NSArray *)parseMaster:(NSString *)text {
-    NSMutableDictionary *audio = [NSMutableDictionary dictionary];   // group -> url
+    NSMutableDictionary *audio = [NSMutableDictionary dictionary];   // group -> id of a sound -> url
+    NSMutableArray *sounds = [NSMutableArray array];
     NSMutableDictionary *best = [NSMutableDictionary dictionary];    // height -> variant
     NSArray *lines = [text componentsSeparatedByString:@"\n"];
     for (NSUInteger i = 0; i < [lines count]; i++) {
@@ -386,8 +399,15 @@ static NSDictionary *FTAttributes(NSString *line) {
             NSDictionary *a = FTAttributes(l);
             NSString *group = [a objectForKey:@"GROUP-ID"], *uri = [a objectForKey:@"URI"];
             if (![[a objectForKey:@"TYPE"] isEqualToString:@"AUDIO"] || !group || !uri) continue;
-            // Dubbed videos list many languages; the original one is marked as default.
-            if (![audio objectForKey:group] || [[a objectForKey:@"DEFAULT"] isEqualToString:@"YES"]) [audio setObject:uri forKey:group];
+            // Dubbed videos list many languages. None is the default one, only the name tells: "English - original".
+            NSArray *name = [[a objectForKey:@"NAME"] componentsSeparatedByString:@" - "];
+            NSString *language = [a objectForKey:@"LANGUAGE"] ?: @"", *identity = [a objectForKey:@"YT-EXT-AUDIO-CONTENT-ID"] ?: language;
+            BOOL original = [[name lastObject] isEqualToString:@"original"] || [[a objectForKey:@"DEFAULT"] isEqualToString:@"YES"];
+            if (![audio objectForKey:group]) [audio setObject:[NSMutableDictionary dictionary] forKey:group];
+            [[audio objectForKey:group] setObject:uri forKey:identity];
+            if (![[sounds valueForKey:@"id"] containsObject:identity])
+                [sounds addObject:[NSDictionary dictionaryWithObjectsAndKeys:identity, @"id", language, @"language", [NSNumber numberWithBool:original], @"original",
+                                   [name count] ? [name objectAtIndex:0] : language, @"name", nil]];
         } else if ([l hasPrefix:@"#EXT-X-STREAM-INF:"] && i + 1 < [lines count]) {
             NSDictionary *a = FTAttributes(l);
             FTVariant *v = [[FTVariant alloc] init];
@@ -415,15 +435,19 @@ static NSDictionary *FTAttributes(NSString *line) {
         FTVariant *v = [best objectForKey:h];
         [variants addObject:v];
         [playlists setObject:[self playlist:v->url ext:@"ts"] forKey:[NSString stringWithFormat:@"%@v%@", session, h]];
-        NSString *a = v->audio ? [audio objectForKey:v->audio] : nil;
+        NSDictionary *a = v->audio ? [audio objectForKey:v->audio] : nil;
         if (a && ![names objectForKey:v->audio]) {
-            NSString *name = [NSString stringWithFormat:@"%@a%lu", session, (unsigned long)[names count]];
-            [names setObject:name forKey:v->audio];
-            [playlists setObject:[self playlist:a ext:@"aac"] forKey:name];
+            NSMutableDictionary *group = [NSMutableDictionary dictionary];
+            for (NSString *identity in a) {
+                NSString *name = [NSString stringWithFormat:@"%@a%lu-%lu", session, (unsigned long)[names count], (unsigned long)[group count]];
+                [group setObject:name forKey:identity];
+                [playlists setObject:[self playlist:[a objectForKey:identity] ext:@"aac"] forKey:name];
+            }
+            [names setObject:group forKey:v->audio];
         }
         v->url = [NSString stringWithFormat:@"%@v%@", session, h];
     }
-    @synchronized(self) { _file = nil; _variants = variants; _playlists = playlists; _audioNames = names; }
+    @synchronized(self) { _file = nil; _variants = variants; _playlists = playlists; _audioNames = names; _sounds = sounds; _sound = nil; }
     return heights;
 }
 
@@ -436,12 +460,25 @@ static NSDictionary *FTAttributes(NSString *line) {
     return p;
 }
 
+- (NSArray *)sounds { @synchronized(self) { return _sounds; } }
+- (NSString *)sound { @synchronized(self) { return _sound; } }
+- (void)setSound:(NSString *)identity { @synchronized(self) { _sound = [identity copy]; } }
+
+// The playlist of the chosen sound in this group, else of the original. Call it while locked.
+- (NSString *)audioName:(NSString *)group {
+    NSDictionary *names = group ? [_audioNames objectForKey:group] : nil;
+    NSString *name = _sound ? [names objectForKey:_sound] : nil;
+    for (NSDictionary *s in _sounds) if (!name && [[s objectForKey:@"original"] boolValue]) name = [names objectForKey:[s objectForKey:@"id"]];
+    for (NSDictionary *s in _sounds) if (!name) name = [names objectForKey:[s objectForKey:@"id"]];
+    return name;
+}
+
 - (NSString *)master:(int)height {
     NSMutableString *m = [NSMutableString stringWithString:@"#EXTM3U\n#EXT-X-VERSION:4\n"];
     @synchronized(self) {
         for (NSString *group in _audioNames)
             [m appendFormat:@"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"%@\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"/%@/p/%@.m3u8\"\n",
-             group, _token, [_audioNames objectForKey:group]];
+             group, _token, [self audioName:group]];
         // The player starts with the first variant listed, so lead with 360p.
         NSMutableArray *order = [NSMutableArray array];
         for (FTVariant *v in _variants) {
@@ -450,7 +487,7 @@ static NSDictionary *FTAttributes(NSString *line) {
         }
         for (FTVariant *v in order) {
             [m appendFormat:@"#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=%d,CODECS=\"%@\",RESOLUTION=%@", v->bandwidth, [v->codecs lowercaseString], v->resolution];
-            if (v->audio && [_audioNames objectForKey:v->audio]) [m appendFormat:@",AUDIO=\"%@\"", v->audio];
+            if ([self audioName:v->audio]) [m appendFormat:@",AUDIO=\"%@\"", v->audio];
             [m appendFormat:@"\n/%@/p/%@.m3u8\n", _token, v->url];
         }
     }
@@ -460,6 +497,8 @@ static NSDictionary *FTAttributes(NSString *line) {
 // Reads the index of an MP4 file, once. Blocks the calling thread.
 - (BOOL)loadTrack:(FTPlaylist *)p {
     @synchronized(p) {
+        if (!p->url && p->format) p->url = [[FTSolver shared] addressOf:p->format];
+        if (!p->url) return NO;
         for (int attempt = 0; attempt < 3 && !p->track; attempt++) @autoreleasepool {
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
             NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:p->url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];

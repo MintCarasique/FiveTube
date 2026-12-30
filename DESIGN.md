@@ -352,13 +352,13 @@ The details sheet is Sheet Paper. Settings use the system's grouped table unchan
 
 ### Popovers and Action Sheets
 
-Choices open in a system popover 320 wide with at most 8 rows visible and a checkmark on the current one. Destructive actions are confirmed in a system action sheet. Both point at the control that opened them. Their bars keep the system's look; the silver belongs to the app's own bars.
+Choices open in a system popover 320 wide with at most 8 rows visible and a checkmark on the current one, scrolled into view. The list of sounds begins with the original and the language of the iPad. Destructive actions are confirmed in a system action sheet. Both point at the control that opened them. Their bars keep the system's look; the silver belongs to the app's own bars.
 
 ### Player
 
 The signature surface: black, inside a dark bezel with a thin light edge.
 
-- **Bottom bar:** 49 high, the tab bar's gloss at 90% opacity, holding the current time, slider, total time, subtitles, quality and full screen.
+- **Bottom bar:** 49 high, the tab bar's gloss at 90% opacity, holding the current time, slider, total time, sound, subtitles, quality and full screen. A key appears only when there is something to choose: sound needs a video with several languages.
 - **Slider:** a 10-point groove, red where played, with a 22-point metal knob.
 - **Controls:** lie over black at 35%. They disappear 4 seconds after the last use while playing and stay while paused. A tap brings them back.
 - **Waiting and failing:** the system's large white spinner. On failure, a plain sentence and a "Try Again" steel key.
