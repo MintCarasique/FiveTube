@@ -658,7 +658,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 // A grouped table, like the system's own Settings.
 @interface FTAccountVC () <UITableViewDataSource, UITableViewDelegate> {
     UITableView *_table;
-    UISwitch *_shorts, *_background;
+    UISwitch *_shorts, *_left, *_background;
     NSString *_status, *_code, *_help;
     BOOL _waiting;
 }
@@ -709,6 +709,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _table.delegate = self;
     [self.view addSubview:_table];
     _shorts = [self toggle:@selector(tapShorts)];
+    _left = [self toggle:@selector(tapLeft)];
     _background = [self toggle:@selector(tapBackground)];
     [self refresh];
 }
@@ -723,12 +724,13 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     }
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     _shorts.on = [d boolForKey:@"showShorts"];
+    _left.on = [d boolForKey:@"shortsLeft"];
     _background.on = [d boolForKey:@"background"];
     [_table reloadData];
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 3; }
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 0 ? (_code ? 3 : 2) : s == 1 ? 3 : 1; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 0 ? (_code ? 3 : 2) : s == 1 ? (_shorts.on ? 4 : 3) : 1; }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? FTStr(@"Account") : s == 1 ? FTStr(@"Playback") : FTStr(@"History"); }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     return s == 0 ? _help : s == 1 ? FTStr(@"The first iPad plays video up to 720p.") : nil;
@@ -763,8 +765,9 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
             c.detailTextLabel.text = q ? [NSString stringWithFormat:FTStr(@"Up to %dp"), (int)q] : FTStr(@"Automatic");
             c.selectionStyle = UITableViewCellSelectionStyleGray;
         } else {
-            c.textLabel.text = ip.row == 1 ? FTStr(@"Show Shorts") : FTStr(@"Audio with the Screen Off");
-            c.accessoryView = ip.row == 1 ? _shorts : _background;
+            BOOL left = ip.row == 2 && _shorts.on;      // a setting of Shorts, there only together with them
+            c.textLabel.text = ip.row == 1 ? FTStr(@"Show Shorts") : left ? FTStr(@"Shorts: Controls on the Left") : FTStr(@"Audio with the Screen Off");
+            c.accessoryView = ip.row == 1 ? _shorts : left ? _left : _background;
             c.accessoryView.accessibilityLabel = c.textLabel.text;
         }
     } else {
@@ -817,9 +820,14 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 
 - (void)flip:(NSString *)key to:(BOOL)on { [[NSUserDefaults standardUserDefaults] setBool:on forKey:key]; }
 - (void)tapShorts {
+    if (_shorts.on == [[NSUserDefaults standardUserDefaults] boolForKey:@"showShorts"]) return;
     [self flip:@"showShorts" to:_shorts.on];
+    NSArray *row = [NSArray arrayWithObject:[NSIndexPath indexPathForRow:2 inSection:1]];
+    if (_shorts.on) [_table insertRowsAtIndexPaths:row withRowAnimation:UITableViewRowAnimationFade];
+    else [_table deleteRowsAtIndexPaths:row withRowAnimation:UITableViewRowAnimationFade];
     [[NSNotificationCenter defaultCenter] postNotificationName:FTShortsChanged object:nil];
 }
+- (void)tapLeft { [self flip:@"shortsLeft" to:_left.on]; }
 - (void)tapBackground { [self flip:@"background" to:_background.on]; }
 - (void)tapQuality:(UIView *)anchor {
     int values[] = {0, 360, 480, 720};

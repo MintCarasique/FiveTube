@@ -12,7 +12,10 @@ static const CGFloat kHeight = 66, kShade = 4, kKey = 44, kBorder = 3, kGap = 2;
     b->_label = [label copy];
     b.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     b.titleLabel.shadowOffset = CGSizeMake(0, 1);
-    b.adjustsImageWhenHighlighted = NO;
+    b.adjustsImageWhenHighlighted = b.adjustsImageWhenDisabled = NO;
+    UIColor *pale = [UIColor colorWithRed:0.53f green:0.56f blue:0.6f alpha:1];
+    [b setTitleColor:pale forState:UIControlStateDisabled];
+    if (icon) [b setImage:FTIconImage(icon, 24, pale) forState:UIControlStateDisabled];
     [b setTitleColor:[FTTheme text] forState:UIControlStateNormal];
     [b setTitleShadowColor:[UIColor colorWithWhite:1 alpha:0.7f] forState:UIControlStateNormal];
     if (icon) [b setImage:FTIconImage(icon, 24, [FTTheme text]) forState:UIControlStateNormal];
@@ -23,13 +26,16 @@ static const CGFloat kHeight = 66, kShade = 4, kKey = 44, kBorder = 3, kGap = 2;
     return b;
 }
 - (void)setLabel:(NSString *)label { _label = [label copy]; [self update]; }
+- (void)setNote:(NSString *)note { _note = [note copy]; [self update]; }
 - (void)setOn:(BOOL)on { _on = on; [self update]; }
 - (void)setHighlighted:(BOOL)h { [super setHighlighted:h]; [self update]; }
 
 // An icon says nothing to VoiceOver, so its label is read instead of shown.
 - (void)update {
     if (!_icon) [self setTitle:_label forState:UIControlStateNormal];
-    self.accessibilityLabel = _label;
+    else [self setTitle:_note forState:UIControlStateNormal];
+    self.titleEdgeInsets = UIEdgeInsetsMake(0, _icon && _note ? 6 : 0, 0, 0);
+    self.accessibilityLabel = _note ? [NSString stringWithFormat:@"%@, %@", _label, _note] : _label;
     self.accessibilityTraits = UIAccessibilityTraitButton | (_on ? UIAccessibilityTraitSelected : 0);
     _lamp.image = [FTSkin lamp:_on];
     // What is written on the key goes down with it.
@@ -47,7 +53,7 @@ static const CGFloat kHeight = 66, kShade = 4, kKey = 44, kBorder = 3, kGap = 2;
 }
 // Wide enough for the label of either state, so the key does not change its size when it is pressed.
 - (CGFloat)fittingWidth {
-    if (_icon) return 54;
+    if (_icon) return _note ? 58 + ceilf([_note sizeWithFont:self.titleLabel.font].width) : 54;
     UIFont *f = self.titleLabel.font;
     CGFloat w = MAX([FTStr(@"Subscribe") sizeWithFont:f].width, [FTStr(@"Subscribed") sizeWithFont:f].width);
     return MAX(120, ceilf(MAX(w, [_label sizeWithFont:f].width)) + 36);
@@ -107,6 +113,7 @@ static const CGFloat kHeight = 66, kShade = 4, kKey = 44, kBorder = 3, kGap = 2;
     for (UIView *v in _keys) [self addSubview:v];
     [self setNeedsLayout];
 }
+- (void)setLeft:(BOOL)left { _left = left; [self setNeedsLayout]; }
 - (void)setAlone:(BOOL)alone {
     if (_alone == alone) return;
     _alone = alone;
@@ -129,17 +136,17 @@ static const CGFloat kHeight = 66, kShade = 4, kKey = 44, kBorder = 3, kGap = 2;
     NSMutableArray *shown = [NSMutableArray array];
     CGFloat keys = 2 * kBorder - kGap;
     for (FTDeckKey *k in _keys) if (!k.hidden) { [shown addObject:k]; keys += [k fittingWidth] + kGap; }
-    CGFloat x = w - 12 - keys, y = (kHeight - kKey) / 2 - kBorder;
+    CGFloat x = _left ? 12 : w - 12 - keys, y = (kHeight - kKey) / 2 - kBorder;
     _well.hidden = ![shown count];
     _well.frame = CGRectMake(x, y, keys, _well.image.size.height);
-    CGFloat left = x;
+    CGFloat edge = _left ? x + keys : x;
     x += kBorder;
     for (FTDeckKey *k in shown) {
         k.frame = CGRectMake(x, y + kBorder, [k fittingWidth], kKey);
         [k setCorners:(k == [shown objectAtIndex:0] ? UIRectCornerTopLeft | UIRectCornerBottomLeft : 0) | (k == [shown lastObject] ? UIRectCornerTopRight | UIRectCornerBottomRight : 0)];
         x += k.frame.size.width + kGap;
     }
-    _channel.frame = CGRectMake(0, 0, left - 8, kHeight);
+    _channel.frame = _left ? CGRectMake(edge, 0, w - edge, kHeight) : CGRectMake(0, 0, edge - 8, kHeight);
     _channel->_picture.frame = _channel->_person.frame = CGRectMake(18, 12, 42, 42);
     _frame.frame = CGRectInset(_channel->_picture.frame, -2, -2);
     CGFloat tw = _channel.bounds.size.width - 71;

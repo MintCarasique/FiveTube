@@ -112,6 +112,21 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     [self page:search ? @"search" : @"browse" body:[NSDictionary dictionaryWithObject:continuation forKey:@"continuation"] mask:nil visitor:visitor completion:block];
 }
 
++ (void)shorts:(NSString *)continuation visitor:(NSString *)visitor completion:(void (^)(NSArray *, NSString *, NSString *, NSError *))block {
+    // The constant asks for a new row of Shorts that begins with any of them.
+    [self tv:@"reel/reel_watch_sequence" client:FTClientTV body:[NSDictionary dictionaryWithObject:continuation ?: @"CA8%3D" forKey:@"sequenceParams"]
+        mask:@"entries.command.reelWatchEndpoint.videoId,continuation,responseContext.visitorData" visitor:visitor completion:^(id j, NSError *e) {
+        NSMutableArray *ids = [NSMutableArray array];
+        id entries = FTGet(j, @"entries");
+        if ([entries isKindOfClass:[NSArray class]]) for (id x in entries) {
+            NSString *i = FTGetString(x, @"command.reelWatchEndpoint.videoId");
+            if (i) [ids addObject:i];
+        }
+        NSString *next = FTGetString(j, @"continuation"), *who = FTGetString(j, @"responseContext.visitorData") ?: visitor;
+        FTMain(^{ block(ids, next, who, e); });
+    }];
+}
+
 + (void)suggest:(NSString *)query completion:(void (^)(NSArray *))block {
     NSString *u = [NSString stringWithFormat:@"https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8&hl=%@&q=%@", [self language], FTEscape(query)];
     [FTNet send:[NSURLRequest requestWithURL:[NSURL URLWithString:u]] completion:^(NSData *d, NSInteger status, NSError *e) {
@@ -120,8 +135,9 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     }];
 }
 
-+ (void)watchInfo:(NSString *)videoId completion:(void (^)(FTWatchInfo *, NSError *))block {
-    [self tv:@"next" body:[NSDictionary dictionaryWithObject:videoId forKey:@"videoId"] mask:nil completion:^(id j, NSError *e) {
++ (void)watchInfo:(NSString *)videoId related:(BOOL)related completion:(void (^)(FTWatchInfo *, NSError *))block {
+    [self tv:@"next" body:[NSDictionary dictionaryWithObject:videoId forKey:@"videoId"]
+        mask:related ? nil : @"contents.singleColumnWatchNextResults.results,engagementPanels" completion:^(id j, NSError *e) {
         FTWatchInfo *w = j ? [FTWatchInfo infoWithJSON:j] : nil;
         FTMain(^{ block(w, e); });
     }];

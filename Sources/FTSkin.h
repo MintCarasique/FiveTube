@@ -25,6 +25,16 @@
 + (UIImage *)deckKey:(int)state corners:(UIRectCorner)outer;    // 0 up, 1 down, 2 held down by a finger; 44 high
 + (UIImage *)lamp:(BOOL)lit;
 + (UIImage *)window;              // around the picture of the channel, 2 wide
+// The television of Shorts. Everything but its picture and its keys is drawn into one view.
++ (void)drawCabinetIn:(CGRect)r;
++ (void)drawTubeAround:(CGRect)picture;                     // the black frame, 11 wide
++ (void)drawRecessIn:(CGRect)r;                             // dark glass or a well for keys
++ (void)drawGrilleIn:(CGRect)r;
++ (void)drawDialAt:(CGPoint)center radius:(CGFloat)r;       // the knob without its pointer, and 12 marks around it
++ (UIImage *)pointer:(CGFloat)r;                            // it turns on the dial; as big as the dial
++ (UIImage *)tubeCorner:(int)corner;                        // 22 across, laid over a square picture: 0 top left, 1 top right, 2 bottom left, 3 bottom right
++ (void)drawDigits:(NSString *)digits in:(CGRect)r;         // red, each 28 by 42, from the right
++ (NSArray *)noise;                                         // five pictures of a channel without a signal
 + (UIImage *)segmentDivider;
 + (UIImage *)backButton:(BOOL)pressed;
 + (UIImage *)glow;                // lamp behind the selected tab

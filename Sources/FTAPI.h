@@ -10,8 +10,11 @@ extern NSString *const FTUserAgentPlayer;
 + (void)browse:(NSString *)browseId completion:(void (^)(FTPage *page, NSError *error))block;
 + (void)search:(NSString *)query completion:(void (^)(FTPage *page, NSError *error))block;
 + (void)more:(NSString *)continuation visitor:(NSString *)visitor search:(BOOL)search completion:(void (^)(FTPage *page, NSError *error))block;
+// The endless feed of Shorts: a few ids at a time. continuation and visitor are nil at its beginning, later those of the last answer.
++ (void)shorts:(NSString *)continuation visitor:(NSString *)visitor completion:(void (^)(NSArray *ids, NSString *next, NSString *visitor, NSError *error))block;
 + (void)suggest:(NSString *)query completion:(void (^)(NSArray *words))block;
-+ (void)watchInfo:(NSString *)videoId completion:(void (^)(FTWatchInfo *info, NSError *error))block;
+// related: NO leaves out the related videos, four fifths of the answer.
++ (void)watchInfo:(NSString *)videoId related:(BOOL)related completion:(void (^)(FTWatchInfo *info, NSError *error))block;
 // Comments or replies. `next` leads to those that follow.
 + (void)comments:(NSString *)token completion:(void (^)(NSArray *comments, NSString *next, NSError *error))block;
 // `preparing` is called when the answer will take about half a minute (see FTSolver).

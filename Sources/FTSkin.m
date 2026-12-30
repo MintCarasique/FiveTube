@@ -363,6 +363,181 @@ static void Glossy(CGContextRef c, UIBezierPath *shape, CGRect r, BOOL pressed, 
     }) stretchableImageWithLeftCapWidth:4 topCapHeight:4]));
 }
 
++ (void)drawCabinetIn:(CGRect)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:20];
+    CGContextSaveGState(c);
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 4), 9, [G(0, 0.75f) CGColor]);
+    [C(0x15171A) set];
+    [shape fill];
+    CGContextRestoreGState(c);
+    CGContextSaveGState(c);
+    [shape addClip];
+    Gradient(c, r, [NSArray arrayWithObjects:C(0x5B616C), C(0x2E3239), C(0x23262C), C(0x15171A), nil], (CGFloat[]){0, 0.022f, 0.45f, 1});
+    CGContextRestoreGState(c);
+    // A chrome line runs round the front.
+    unsigned rings[] = {0x07080A, 0x4A505A, 0x3B4049, 0x0B0C0E};
+    for (int i = 0; i < 4; i++) {
+        [C(rings[i]) set];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectInset(r, i + 0.5f, i + 0.5f) cornerRadius:19.5f - i] stroke];
+    }
+    [G(1, 0.4f) set];
+    UIRectFillUsingBlendMode(CGRectMake(r.origin.x + 18, r.origin.y + 1, r.size.width - 36, 1), kCGBlendModeNormal);
+}
+
++ (void)drawTubeAround:(CGRect)picture {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGRect r = CGRectInset(picture, -11, -11);
+    UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:31];
+    CGContextSaveGState(c);
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [G(1, 0.28f) CGColor]);
+    [C(0x050607) set];
+    [shape fill];
+    CGContextRestoreGState(c);
+    CGContextSaveGState(c);
+    [shape addClip];
+    Gradient(c, r, [NSArray arrayWithObjects:C(0x050607), C(0x16181B), nil], NULL);
+    CGContextRestoreGState(c);
+}
+
++ (void)drawRecessIn:(CGRect)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(c);
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [G(1, 0.22f) CGColor]);
+    [C(0x050607) set];
+    [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:7] fill];
+    CGContextRestoreGState(c);
+}
+
++ (void)drawGrilleIn:(CGRect)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    for (int edge = 1; edge >= 0; edge--) {     // the lit lower edges first, the holes over them
+        [C(edge ? 0x3A3F47 : 0x040505) set];
+        for (int row = 0; row * 9.5f + 9 <= r.size.height; row++)
+            for (CGFloat x = 2.5f + (row % 2) * 5.5f; x + 6 <= r.size.width; x += 11)
+                CGContextFillEllipseInRect(c, CGRectMake(r.origin.x + x, r.origin.y + row * 9.5f + 3 + edge, 6, 6));
+    }
+}
+
+static void Line(CGContextRef c, CGPoint p, CGFloat angle, CGFloat from, CGFloat to, CGFloat width) {
+    CGContextSetLineWidth(c, width);
+    CGContextMoveToPoint(c, p.x + sinf(angle) * from, p.y - cosf(angle) * from);
+    CGContextAddLineToPoint(c, p.x + sinf(angle) * to, p.y - cosf(angle) * to);
+    CGContextStrokePath(c);
+}
+static CGRect Round(CGPoint p, CGFloat r) { return CGRectMake(p.x - r, p.y - r, 2 * r, 2 * r); }
+static void Disc(CGContextRef c, CGPoint p, CGFloat r, NSArray *colors, UIColor *edge) {
+    CGContextSaveGState(c);
+    CGContextAddEllipseInRect(c, Round(p, r));
+    CGContextClip(c);
+    Gradient(c, Round(p, r), colors, NULL);
+    CGContextRestoreGState(c);
+    [edge set];
+    CGContextSetLineWidth(c, 1);
+    CGContextStrokeEllipseInRect(c, Round(p, r - 0.5f));
+}
+
++ (void)drawDialAt:(CGPoint)p radius:(CGFloat)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    const CGFloat step = (CGFloat)M_PI / 6;
+    [C(0xC9CED6) set];
+    for (int i = 0; i < 12; i++) Line(c, p, i * step, r + 8, r + (i % 2 ? 12 : 15), 1.6f);
+    CGContextSaveGState(c);
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 6), 8, [G(0, 0.8f) CGColor]);
+    [C(0x121417) set];
+    CGContextFillEllipseInRect(c, Round(p, r));
+    CGContextRestoreGState(c);
+    Disc(c, p, r, [NSArray arrayWithObjects:C(0x6A707B), C(0x2B2F36), C(0x121417), nil], C(0x050607));
+    // Twelve times three ribs: after a click they look the same again.
+    [G(0, 0.55f) set];
+    for (int i = 0; i < 36; i++) Line(c, p, i * step / 3, r - 9, r - 1, 2);
+    Disc(c, p, r - 13, [NSArray arrayWithObjects:C(0xF7F8FA), C(0xA9AFB9), nil], C(0x3A3F47));
+}
+
++ (UIImage *)pointer:(CGFloat)r {
+    static NSMutableDictionary *images;
+    if (!images) images = [[NSMutableDictionary alloc] init];
+    NSNumber *k = [NSNumber numberWithInt:(int)r];
+    UIImage *i = [images objectForKey:k];
+    if (!i) [images setObject:i = Draw(CGSizeMake(2 * r, 2 * r), NO, ^(CGContextRef c) {
+        CGRect bar = CGRectMake(r - 9, 3, 18, 2 * r - 6);
+        UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:bar cornerRadius:7];
+        CGContextSaveGState(c);
+        [shape addClip];
+        Gradient(c, bar, [NSArray arrayWithObjects:C(0x4A505A), C(0x24282E), C(0x4A505A), nil], NULL);
+        CGContextRestoreGState(c);
+        [C(0x08090A) set];
+        [shape stroke];
+        [C(0xFF4A3D) set];
+        CGContextSetLineCap(c, kCGLineCapRound);
+        Line(c, CGPointMake(r, r), 0, r - 26, r - 9, 4);
+    }) forKey:k];
+    return i;
+}
+
++ (UIImage *)tubeCorner:(int)corner {
+    static UIImage *images[4];
+    if (!images[corner]) images[corner] = Draw(CGSizeMake(22, 22), NO, ^(CGContextRef c) {
+        [C(corner < 2 ? 0x050607 : 0x16181B) set];
+        UIBezierPath *p = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 22, 22)];
+        [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(corner % 2 ? -22 : 0, corner < 2 ? 0 : -22, 44, 44)]];
+        p.usesEvenOddFillRule = YES;
+        UIRectClip(CGRectMake(0, 0, 22, 22));
+        [p fill];
+    });
+    return images[corner];
+}
+
++ (void)drawDigits:(NSString *)digits in:(CGRect)r {
+    static const CGFloat shapes[7][12] = {      // the segments a to g, each up to six points
+        {4,2, 18,2, 15,6, 7,6, 7,6, 7,6}, {20,3, 20,19, 16,16, 16,7, 16,7, 16,7}, {20,21, 20,37, 16,33, 16,24, 16,24, 16,24}, {4,38, 18,38, 15,34, 7,34, 7,34, 7,34},
+        {2,21, 2,37, 6,33, 6,24, 6,24, 6,24}, {2,3, 2,19, 6,16, 6,7, 6,7, 6,7}, {4,20, 7,18, 15,18, 18,20, 15,22, 7,22}};
+    static const unsigned char lit[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGFloat x = CGRectGetMaxX(r) - 28 * [digits length];
+    for (NSUInteger i = 0; i < [digits length]; i++) {
+        unichar d = [digits characterAtIndex:i];
+        unsigned char on = d >= '0' && d <= '9' ? lit[d - '0'] : 0;
+        for (int s = 0; s < 7; s++) {
+            CGContextSaveGState(c);
+            // They lean a little, as on real ones.
+            CGContextConcatCTM(c, CGAffineTransformMake(1, 0, -0.087f, 1, x + 28 * i + 3, r.origin.y));
+            if (on >> s & 1) CGContextSetShadowWithColor(c, CGSizeZero, 5, [C(0xFF4A3D) CGColor]);
+            [C(on >> s & 1 ? 0xFF4A3D : 0x2C1210) set];
+            CGPoint points[6];
+            for (int k = 0; k < 6; k++) points[k] = CGPointMake(shapes[s][2 * k], shapes[s][2 * k + 1]);
+            CGContextAddLines(c, points, 6);
+            CGContextFillPath(c);
+            CGContextRestoreGState(c);
+        }
+    }
+}
+
++ (NSArray *)noise {
+    static NSArray *frames;
+    if (frames) return frames;
+    const int w = 240, h = 427;
+    static const uint8_t tones[8] = {34, 48, 64, 80, 96, 112, 128, 148};       // greys near each other: nothing here shall flash
+    NSMutableArray *a = [NSMutableArray array];
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    unsigned n = 2463534242u;
+    for (int f = 0; f < 5; f++) {
+        // Ready in the format of the screen: showing them unpacks nothing.
+        CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, w * 4, rgb, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+        uint32_t *p = CGBitmapContextGetData(c);
+        for (int i = 0; p && i < w * h; i++) {
+            n ^= n << 13; n ^= n >> 17; n ^= n << 5;
+            p[i] = tones[n >> 29] * 0x010101u | 0xFF000000u;
+        }
+        CGImageRef image = CGBitmapContextCreateImage(c);
+        [a addObject:[UIImage imageWithCGImage:image]];
+        CGImageRelease(image);
+        CGContextRelease(c);
+    }
+    CGColorSpaceRelease(rgb);
+    return frames = a;
+}
+
 + (UIImage *)segmentDivider {
     FT_ONCE((Draw(CGSizeMake(1, 30), NO, ^(CGContextRef c) { [C(0x5C636D) set]; UIRectFill(CGRectMake(0, 0, 1, 29)); })));
 }

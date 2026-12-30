@@ -6,6 +6,7 @@ A YouTube client made for the first iPad with iOS 5.
 
 - Home, topics to explore (music, gaming, news, sports), search with suggestions, channels.
 - Playback: choice of quality up to 720p, dubbed sound where YouTube has it, subtitles, seeking, full screen, resuming where you stopped (also on another device, with an account), related videos, comments with replies, optional audio with the screen off.
+- Shorts as a television, off by default: a knob or a swipe changes the channel, with comments and full screen. A setting puts the controls on the left.
 - Sign-in with a code: you never type your password on the iPad. With an account the app loads your own home feed, subscriptions and history, and ratings work.
 - Age-restricted videos play when you are signed in, also up to 720p. The first one takes about half a minute to open, and so does the first one after YouTube updates its player; the others open in a few seconds.
 - Without an account, history, subscriptions and saved videos are kept on the iPad.

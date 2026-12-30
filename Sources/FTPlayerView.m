@@ -1,5 +1,6 @@
 #import "FTPlayerView.h"
 #import "FTCore.h"
+#import "FTProxy.h"
 #import "FTSkin.h"
 #import "FTUI.h"
 #import <AVFoundation/AVFoundation.h>
@@ -13,7 +14,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     id _timer;
     double _startAt, _lastTick;
     NSUInteger _seekToken;
-    BOOL _wantsPlay, _dragging, _seeking;
+    BOOL _wantsPlay, _dragging, _seeking, _started, _ended;
     UIView *_controls, *_bottom;
     UISlider *_slider;
     UILabel *_now, *_total, *_caption, *_error;
@@ -105,7 +106,8 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _playButton.frame = CGRectMake(c.x - 36, c.y - 36, 72, 72);
     _back10.frame = CGRectMake(c.x - 150, c.y - 30, 60, 60);
     _forward10.frame = CGRectMake(c.x + 90, c.y - 30, 60, 60);
-    _error.frame = CGRectMake(40, c.y - 80, b.size.width - 80, 80);
+    CGFloat lines = _bare ? 160 : 80, side = _bare ? 24 : 40;
+    _error.frame = CGRectMake(side, c.y - lines, b.size.width - 2 * side, lines);
     _retry.frame = CGRectMake(c.x - 70, c.y + 12, 140, 44);
     _bottom.frame = CGRectMake(0, b.size.height - 49, b.size.width, 49);
     CGFloat right = b.size.width - 4;
@@ -132,13 +134,15 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 
 - (double)position {
     if (!_item) return _startAt;
-    double t = CMTimeGetSeconds([_player currentTime]);
-    return _startAt > 0 ? _startAt : (t > 0 ? t : 0);
+    if (_startAt > 0) return _startAt;
+    double t = CMTimeGetSeconds([_player currentTime]), lap = [FTProxy shared].lap;
+    if (!(t > 0)) return 0;
+    return lap <= 0 ? t : _bare ? fmod(t, lap) : MIN(t, lap);
 }
 - (double)length {
     // The item asks the media server, and that can be busy for a tenth of a second.
     if (_live || _knownLength > 0) return _knownLength;
-    double d = _item ? CMTimeGetSeconds([_item duration]) : 0;
+    double lap = [FTProxy shared].lap, d = lap > 0 ? lap : _item ? CMTimeGetSeconds([_item duration]) : 0;
     return d > 0 && d < 1e7 ? d : 0;
 }
 - (BOOL)playing { return _wantsPlay; }
@@ -146,8 +150,29 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 - (UIView *)captionsButton { return _cc; }
 - (UIView *)soundButton { return _sound; }
 
+static __weak id playingPage;
+
++ (void)pagePlays:(id)page {
+    playingPage = page;
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    // Every answer of the media server can take a tenth of a second.
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        AVAudioSession *s = [AVAudioSession sharedInstance];
+        [s setCategory:AVAudioSessionCategoryPlayback error:NULL];
+        [s setActive:YES error:NULL];
+    });
+}
++ (void)pageStopped:(id)page {
+    if (playingPage == page) playingPage = nil;
+    // Asks SpringBoard and waits, so after the transition. A page that plays by then has said YES again or will soon.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (!playingPage) [UIApplication sharedApplication].idleTimerDisabled = NO;
+    });
+}
+
 - (void)load:(NSURL *)url at:(double)seconds {
     [self dropItem];
+    _started = NO;
     _error.text = nil;
     _retry.hidden = YES;
     _playButton.hidden = NO;
@@ -189,7 +214,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 #endif
     [_layer setPlayer:_player];
     __weak FTPlayerView *weak = self;
-    _timer = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, 4) queue:dispatch_get_main_queue() usingBlock:^(CMTime t) { [weak tick]; }];
+    _timer = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, _bare ? 8 : 4) queue:dispatch_get_main_queue() usingBlock:^(CMTime t) { [weak tick]; }];
     if (_wantsPlay) [_player play];
 }
 
@@ -240,6 +265,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _playButton.hidden = YES;
     _slider.value = 0;
     _now.text = _total.text = @"";
+    _ended = NO;
     [_spinner startAnimating];
 }
 
@@ -254,6 +280,8 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _playButton.hidden = YES;
     _error.text = message;
     _retry.hidden = NO;
+    if (_bare) _controls.hidden = YES;
+    if ([_delegate respondsToSelector:@selector(playerDidFail:)]) [_delegate playerDidFail:self];
 }
 
 - (void)showPlaying:(BOOL)playing {
@@ -264,7 +292,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _wantsPlay = YES;
     [_player play];
     [self showPlaying:YES];
-    [self hideSoon];
+    if (_bare) [self showControls:NO]; else [self hideSoon];
 }
 - (void)pause {
     _wantsPlay = NO;
@@ -276,7 +304,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 - (void)toggle {
     if (!_item) return;
     if (_wantsPlay) { [self pause]; return; }
-    if (!_live && self.length > 0 && self.position >= self.length - 1) [self seek:0];
+    if (!_live && self.length > 0 && (_ended || self.position >= self.length - 1)) [self seek:0];
     [self play];
 }
 
@@ -332,8 +360,15 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _startAt = at;
 }
 
+- (void)endLap {
+    if (_item && _wantsPlay && !_seeking && !_ended && [FTProxy shared].lap - self.position < 0.1) [self ended];
+}
+
 - (void)ended {
+    if (_bare) { [self seek:0]; return; }
+    _ended = YES;
     _wantsPlay = NO;
+    [_player pause];
     [self showPlaying:NO];
     [self showControls:YES];
     [_delegate playerDidFinish:self];
@@ -345,6 +380,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     t = MAX(0, len > 0 ? MIN(t, len - 1) : t);
     _startAt = 0;
     _seeking = YES;
+    _ended = NO;
     _cueIndex = 0;
     NSUInteger token = ++_seekToken;
     AVPlayerItem *item = _item;
@@ -354,6 +390,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
             FTPlayerView *me = weak;
             if (!me || me->_item != item || token != me->_seekToken) return;   // a newer seek is on its way
             me->_seeking = NO;
+            if (me->_bare && me->_wantsPlay) [me->_player play];     // round again
             [me tick];
         });
     }];
@@ -362,13 +399,26 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString:text]) l.text = text; }
 
 - (void)tick {
-    double now = self.position, len = self.length;
+    double now = self.position, len = self.length, lap = [FTProxy shared].lap;
+    // Behind the end the video begins again, and nobody may see that. A tick is too coarse to stop there.
+    if (!_bare && lap > 0 && lap - now < 0.4 && _wantsPlay && !_seeking) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endLap) object:nil];
+        [self performSelector:@selector(endLap) withObject:nil afterDelay:MAX(0, lap - now - 0.04)];
+    }
+    // A circle is ten minutes of laps. It must not come near its end, so a new one begins together with a lap.
+    if (_bare && lap > 0 && !_seeking && now < 1 && CMTimeGetSeconds([_player currentTime]) > 450) { [self seek:0]; return; }
     // A live stream reports a rate long before its first picture, so wait until the time really moves.
     if (_startAt <= 0 && _player.rate > 0 && now > _lastTick && _lastTick > 0) [_spinner stopAnimating];
+    if (!_started && _player.rate > 0 && now > 0 && _startAt <= 0) {
+        _started = YES;
+        if (_bare) [_spinner stopAnimating];
+        if ([_delegate respondsToSelector:@selector(playerDidStart:)]) [_delegate playerDidStart:self];
+    }
     _lastTick = now;
     if (_cues) [self showCueAt:now];
     if (_controls.hidden) return;
     if (!_dragging && !_seeking) {
+        if (_ended && len > 0) now = len;       // YouTube rounds the length, so the clock would stop a second short of it
         _slider.value = len > 0 ? (float)(now / len) : 0;
         FTSetText(_now, _live ? FTStr(@"Live") : FTTimeString(now));
     }
@@ -417,8 +467,14 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
 
 // VoiceOver reaches the video only through its controls, so for it they always stay.
 - (void)voiceOverChanged { if (UIAccessibilityIsVoiceOverRunning()) [self showControls:YES]; else [self hideSoon]; }
+- (void)setBare:(BOOL)bare {
+    _bare = bare;
+    _bottom.hidden = _back10.hidden = _forward10.hidden = bare;
+    [self showControls:NO];
+}
 - (void)showControls:(BOOL)show {
-    if (UIAccessibilityIsVoiceOverRunning()) show = YES;
+    if (_bare) show = !_wantsPlay && _item;
+    else if (UIAccessibilityIsVoiceOverRunning()) show = YES;
     _hideToken++;
     BOOL was = !_controls.hidden;
     _controls.hidden = !show;
@@ -435,6 +491,7 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
     });
 }
 - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
+    if (_bare) return;
     if (_controls.hidden) { [self showControls:YES]; [self hideSoon]; } else if (_wantsPlay) [self showControls:NO];
 }
 - (void)tapFull { [_delegate playerDidTapFullscreen:self]; [self hideSoon]; }

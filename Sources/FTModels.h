@@ -45,7 +45,7 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 @end
 
 @interface FTWatchInfo : NSObject
-@property (nonatomic, copy) NSString *title, *views, *date, *details, *channel, *channelId, *subscribers, *avatar, *likeStatus, *commentsToken, *commentCount;
+@property (nonatomic, copy) NSString *title, *views, *date, *details, *channel, *channelId, *subscribers, *avatar, *likeStatus, *likes, *commentsToken, *commentCount;
 @property (nonatomic) BOOL subscribed;
 @property (nonatomic, strong) NSArray *related;
 + (FTWatchInfo *)infoWithJSON:(id)json;

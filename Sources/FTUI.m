@@ -44,6 +44,8 @@ void FTDrawIcon(FTIcon icon, CGRect b, UIColor *color) {
         case FTIconRefresh: ARC(12, 12, 7.5f, 0.1f, 1.84f); M(19.5, 4); L(19.5, 9); L(14.5, 9); break;
         case FTIconDislike: CGContextTranslateCTM(c, 24, 24); CGContextRotateCTM(c, (CGFloat)M_PI); // fall through
         case FTIconLike: [p appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(3, 10, 4, 10)]]; M(7, 11); L(12, 3); L(14, 5); L(13, 9); L(20, 9); L(18, 20); L(7, 20); break;
+        case FTIconTV: [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3, 7, 18, 13) cornerRadius:2]]; M(8, 3); L(12, 7); L(16, 3); M(16, 10.5f); L(16, 16.5f); break;
+        case FTIconComment: M(4, 5); L(20, 5); L(20, 16); L(11, 16); L(7, 20); L(7, 16); L(4, 16); [p closePath]; break;
         case FTIconExplore: ARC(12, 12, 9, 0, 2); [p stroke]; [p removeAllPoints]; M(16.5, 7.5); L(13.5, 13.5); L(7.5, 16.5); L(10.5, 10.5); [p closePath]; fill = YES; break;
     }
 #undef M

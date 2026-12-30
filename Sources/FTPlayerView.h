@@ -9,6 +9,9 @@
 - (void)playerDidFinish:(FTPlayerView *)player;
 - (void)playerDidTapRetry:(FTPlayerView *)player;
 - (void)player:(FTPlayerView *)player showsControls:(BOOL)shown;
+@optional
+- (void)playerDidStart:(FTPlayerView *)player;     // its first picture moves
+- (void)playerDidFail:(FTPlayerView *)player;      // it shows why
 @end
 
 // AVPlayer with its own controls.
@@ -18,6 +21,7 @@
 @property (nonatomic) double knownLength;          // from YouTube; without it the stream is asked
 @property (nonatomic) BOOL live;
 @property (nonatomic) BOOL fullscreen;
+@property (nonatomic) BOOL bare;                   // plays in a circle; only a paused one shows a control. Touches are left to its owner
 @property (nonatomic) BOOL hasCaptions;
 @property (nonatomic) BOOL hasSounds;              // more than one language
 @property (nonatomic) BOOL hasQualities;           // the list of qualities is known
@@ -33,5 +37,8 @@
 - (void)toggle;
 - (void)stop;
 - (void)hideSoon;                                  // the controls, unless paused
+// A page plays with sound and keeps the screen on, until it stops or another page plays.
++ (void)pagePlays:(id)page;
++ (void)pageStopped:(id)page;
 - (void)detachPicture:(BOOL)detach;                // sound goes on while the screen is off
 @end

@@ -1,5 +1,6 @@
 #import "FTWatchVC.h"
 #import "FTAPI.h"
+#import "FTActions.h"
 #import "FTAuth.h"
 #import "FTComments.h"
 #import "FTCore.h"
@@ -10,7 +11,6 @@
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
-#import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -18,6 +18,7 @@
     FTItem *_item;
     FTStream *_stream;
     FTWatchInfo *_info;
+    FTActions *_actions;
     NSString *_infoError;
     NSArray *_heights;
     int _height;                    // chosen quality, 0 = automatic
@@ -25,8 +26,6 @@
     NSUInteger _request;
     BOOL _active, _full, _backgrounded;
     double _lastSaved;
-    NSString *_watchtime, *_cpn;    // account history
-    double _reported;
 
     FTPlayerView *_player;
     UIImageView *_bezel, *_sheet;
@@ -45,13 +44,15 @@
 }
 @end
 
-static __weak FTWatchVC *playing;       // the page that keeps the screen on
-
 @implementation FTWatchVC
 
 - (id)initWithItem:(FTItem *)item {
     if ((self = [super init])) {
         _item = item;
+        _actions = [[FTActions alloc] init];
+        _actions.item = item;
+        __weak FTWatchVC *weak = self;
+        _actions.changed = ^{ [weak showInfo]; };
         _caption = -1;
         self.title = item.title;
         NSNotificationCenter *n = [NSNotificationCenter defaultCenter];
@@ -134,12 +135,8 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     _request++;
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [_player stop];
-    if (playing == self) playing = nil;
     if (_full) [self setFull:NO];
-    // Asks SpringBoard and waits, so after the transition. A page that plays by then has said YES again or will soon.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (!playing) [UIApplication sharedApplication].idleTimerDisabled = NO;
-    });
+    [FTPlayerView pageStopped:self];
     [[UIApplication sharedApplication] endReceivingRemoteControlEvents];
     [[MPNowPlayingInfoCenter defaultCenter] setNowPlayingInfo:nil];
 }
@@ -198,7 +195,9 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
 }
 
 - (void)showInfo {
-    NSString *channelId = [self channelId];
+    _actions.stream = _stream;
+    _actions.info = _info;
+    NSString *channelId = _actions.channelId;
     BOOL signedIn = [FTAuth shared].signedIn;
     _title.text = self.title = _info.title ?: _stream.title ?: _item.title;
     NSMutableArray *meta = [NSMutableArray array];
@@ -207,14 +206,14 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     _meta.text = [meta count] ? [meta componentsJoinedByString:@" · "] : _item.meta;
     _deck.channel.enabled = channelId != nil;
     [_deck showChannel:_info.channel ?: _stream.author ?: _item.byline ?: channelId ? FTStr(@"Channel") : nil avatar:_info.avatar line:_info.subscribers];
-    BOOL sub = [[FTStore shared] isSubscribed:channelId] || (signedIn && _info.subscribed);
+    BOOL sub = _actions.subscribed;
     _subscribe.hidden = !channelId;
     _subscribe.on = sub;
     _subscribe.label = sub ? FTStr(@"Subscribed") : FTStr(@"Subscribe");
     _like.hidden = _dislike.hidden = !signedIn;
-    _like.on = [_info.likeStatus isEqualToString:@"LIKE"];
-    _dislike.on = [_info.likeStatus isEqualToString:@"DISLIKE"];
-    BOOL saved = [[FTStore shared] isSaved:_item.itemId];
+    _like.on = _actions.liked;
+    _dislike.on = _actions.disliked;
+    BOOL saved = _actions.saved;
     _save.on = saved;
     _save.label = saved ? FTStr(@"Saved (button)") : FTStr(@"Save");
     NSString *d = _info.details ?: _infoError;
@@ -239,8 +238,6 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     [self.view setNeedsLayout];
 }
 
-- (NSString *)channelId { return _info.channelId ?: _stream.channelId ?: _item.channelId; }
-
 #pragma mark Loading
 
 - (void)start {
@@ -250,9 +247,7 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     _info = nil;
     _infoError = nil;
     _heights = nil;
-    _watchtime = nil;
     _caption = -1;
-    _reported = 0;
     _height = 0;
     [_player waiting];
     _player.hasCaptions = _player.hasSounds = _player.hasQualities = NO;
@@ -260,18 +255,13 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     [_details setContentOffset:CGPointZero];
     [self showInfo];
     [self loadStreamAt:[[FTStore shared] positionFor:videoId]];
-    [FTAPI watchInfo:videoId completion:^(FTWatchInfo *info, NSError *e) {
+    [FTAPI watchInfo:videoId related:YES completion:^(FTWatchInfo *info, NSError *e) {
         if (request != self->_request) return;
         self->_info = info;
         self->_infoError = info ? nil : [e localizedDescription];
         [self showInfo];
     }];
-    if ([FTAuth shared].signedIn) [FTAPI trackingFor:videoId completion:^(NSString *playback, NSString *watchtime) {
-        if (request != self->_request) return;
-        self->_cpn = FTRandomHex(8);
-        self->_watchtime = watchtime;
-        [FTAPI ping:[playback stringByAppendingFormat:@"&ver=2&cpn=%@&cmt=0&len=%.1f", self->_cpn, self->_player.length]];
-    }];
+    [_actions began];
 }
 
 - (void)loadStreamAt:(double)position {
@@ -295,17 +285,15 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
             self->_heights = heights;
             self->_player.hasQualities = YES;
             self->_player.hasSounds = !stream.file && [[FTProxy shared].sounds count] > 1;
-            [FTProxy shared].sound = [[self usualSound] objectForKey:@"id"];
+            [[FTProxy shared] chooseUsualSound];
             // The setting is an upper limit: take the best quality that fits under it.
             int limit = (int)[[NSUserDefaults standardUserDefaults] integerForKey:@"quality"];
             if (limit && !self->_height) {
                 self->_height = [[heights objectAtIndex:0] intValue];
                 for (NSNumber *h in heights) if ([h intValue] <= limit) self->_height = [h intValue];
             }
-            [self startAudio];
             [self->_player load:[[FTProxy shared] urlForHeight:self->_height] at:stream.live ? 0 : MAX(position, [self->_item resumeAt:stream.length])];
-            playing = self;
-            [UIApplication sharedApplication].idleTimerDisabled = YES;
+            [FTPlayerView pagePlays:self];
             [self nowPlaying];
         };
         if (stream.parts) {
@@ -343,22 +331,7 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
     [[FTStore shared] watched:i position:_stream.live ? 0 : p length:_stream.live ? 0 : len];
 }
 
-// Tells the account how far the video was watched, as SmartTube does.
-- (void)report {
-    double p = _player.position;
-    if (!_watchtime || _stream.live || p < 1) return;
-    [FTAPI ping:[_watchtime stringByAppendingFormat:@"&ver=2&final=1&cpn=%@&len=%.1f&st=%.1f&et=%.1f&cmt=%.1f", _cpn, _player.length, _reported, p, p]];
-    _reported = p;
-}
-
-// Every answer of the media server can take a tenth of a second.
-- (void)startAudio {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        AVAudioSession *s = [AVAudioSession sharedInstance];
-        [s setCategory:AVAudioSessionCategoryPlayback error:NULL];
-        [s setActive:YES error:NULL];
-    });
-}
+- (void)report { [_actions watched:_player.position of:_player.length]; }
 
 - (void)nowPlaying {
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
@@ -392,62 +365,15 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
 
 #pragma mark Navigation
 
-- (FTItem *)channelItem {
-    FTItem *c = [[FTItem alloc] init];
-    c.kind = FTItemChannel;
-    c.itemId = [self channelId];
-    c.title = _info.channel ?: _stream.author ?: _item.byline;
-    c.thumb = _info.avatar;
-    return c;
-}
-
 - (void)tapChannel {
-    FTItem *c = [self channelItem];
+    FTItem *c = _actions.channelItem;
     [self.navigationController pushViewController:[FTFeedVC feed:c.itemId heading:c.title] animated:YES];
 }
 
-- (void)tapSubscribe {
-    BOOL on = !_subscribe.on;
-    FTItem *c = [self channelItem];
-    FTWatchInfo *info = _info;
-    BOOL stored = [[FTStore shared] isSubscribed:c.itemId] != on;
-    if (stored) [[FTStore shared] toggleChannel:c];
-    info.subscribed = on;
-    [self showInfo];
-    if (on && !c.thumb) [FTAPI browse:c.itemId completion:^(FTPage *page, NSError *e) {
-        [[FTStore shared] refreshChannel:c.itemId title:page.title thumb:page.avatar];
-    }];
-    if (![FTAuth shared].signedIn) return;
-    [FTAPI setSubscribed:on channel:c.itemId completion:^(NSError *e) {
-        if (!e || (info && info.subscribed != on)) return;
-        // YouTube refused: show the state it still has.
-        if (stored && [[FTStore shared] isSubscribed:c.itemId] == on) [[FTStore shared] toggleChannel:c];
-        info.subscribed = !on;
-        if (info == self->_info) [self showInfo];
-        FTTell(on ? FTStr(@"Could not subscribe") : FTStr(@"Could not unsubscribe"), [e localizedDescription]);
-    }];
-}
-- (void)setRating:(NSString *)status action:(NSString *)action {
-    FTWatchInfo *info = _info;
-    NSString *before = info.likeStatus;
-    BOOL off = [before isEqualToString:status];
-    NSString *now = off ? @"INDIFFERENT" : status;
-    info.likeStatus = now;
-    [self showInfo];
-    [FTAPI rate:off ? @"removelike" : action video:_item.itemId completion:^(NSError *e) {
-        if (!e || (info && ![info.likeStatus isEqualToString:now])) return;
-        info.likeStatus = before;
-        if (info == self->_info) [self showInfo];
-        FTTell(FTStr(@"Could not save your rating"), [e localizedDescription]);
-    }];
-}
-- (void)tapLike { [self setRating:@"LIKE" action:@"like"]; }
-- (void)tapDislike { [self setRating:@"DISLIKE" action:@"dislike"]; }
-- (void)tapSave {
-    if (!_item.title) _item.title = _stream.title;
-    [[FTStore shared] toggleSaved:_item];
-    [self showInfo];
-}
+- (void)tapSubscribe { [_actions subscribe]; }
+- (void)tapLike { [_actions like]; }
+- (void)tapDislike { [_actions dislike]; }
+- (void)tapSave { [_actions save]; }
 
 #pragma mark Player
 
@@ -493,17 +419,6 @@ static __weak FTWatchVC *playing;       // the page that keeps the screen on
 
 // es-419 -> es
 static NSString *Family(NSString *language) { return [[language componentsSeparatedByString:@"-"] objectAtIndex:0]; }
-
-// The dub in the language chosen last time, for any video that has it. nil: the original.
-- (NSDictionary *)usualSound {
-    NSString *language = [[NSUserDefaults standardUserDefaults] stringForKey:@"sound"];
-    NSArray *sounds = [FTProxy shared].sounds;
-    if (!language) return nil;
-    for (NSDictionary *s in sounds) if ([[s objectForKey:@"language"] isEqual:language]) return s;
-    // es-419 will do for es, and the other way round.
-    for (NSDictionary *s in sounds) if ([Family([s objectForKey:@"language"]) isEqual:Family(language)]) return s;
-    return nil;
-}
 
 // The original, the dub in the language of the iPad, then the others by name.
 - (NSArray *)sortedSounds {

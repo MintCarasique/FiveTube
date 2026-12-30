@@ -28,6 +28,7 @@
     // For an MP4 file, whose parts are converted into segments:
     long long index;                 // where its index ends, 0 for a real playlist
     Track *track;
+    double lap;                      // after so many seconds it begins again
 }
 @end
 @implementation FTPlaylist
@@ -114,7 +115,9 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
     NSArray *_sounds;
     NSString *_sound;
     NSString *_file;                // set instead of the playlists
+    int _height;                    // the quality asked for, 0 = any
 }
+@property double lap;
 @end
 
 @implementation FTProxy
@@ -248,7 +251,9 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
 
 - (void)convert:(int)number of:(FTPlaylist *)p type:(NSString *)type fd:(int)fd {
     if (![self loadTrack:p]) { [self fail:502 fd:fd]; return; }
-    Remux *remux = RemuxOpen(p->track, number, FTWriteChunk, &fd);
+    int count = TrackCount(p->track), place = number;
+    number = place % count;
+    Remux *remux = RemuxOpen(p->track, number, place / count * p->lap, place, FTWriteChunk, &fd);
     if (!remux) { [self fail:404 fd:fd]; return; }
     uint64_t offset;
     uint32_t size;
@@ -317,6 +322,7 @@ static NSDictionary *FTAttributes(NSString *line) {
 - (NSURL *)urlForHeight:(int)height {
     [self ensureRunning];
     @synchronized(self) {
+        _height = height;
         if (_file) return [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/%@/file-%d-%@.mp4", _port, _token, height, FTRandomHex(4)]];
     }
     // The changing tail keeps the system player from reusing the playlist of another video.
@@ -324,7 +330,7 @@ static NSDictionary *FTAttributes(NSString *line) {
 }
 
 - (void)openFile:(NSString *)address height:(int)height {
-    @synchronized(self) { _file = [address copy]; _variants = nil; _playlists = nil; _audioNames = nil; _sounds = nil; _sound = nil; }
+    @synchronized(self) { self.lap = 0; _file = [address copy]; _variants = nil; _playlists = nil; _audioNames = nil; _sounds = nil; _sound = nil; }
 }
 
 // The A4 decodes H.264 up to 1280x720 at 30 fps.
@@ -367,6 +373,7 @@ static NSDictionary *FTAttributes(NSString *line) {
     }
     NSArray *heights = [[best allKeys] sortedArrayUsingSelector:@selector(compare:)];
     @synchronized(self) {
+        self.lap = 0;
         _file = nil;
         _variants = [best objectsForKeys:heights notFoundMarker:[NSNull null]];
         _playlists = playlists;
@@ -447,7 +454,7 @@ static NSDictionary *FTAttributes(NSString *line) {
         }
         v->url = [NSString stringWithFormat:@"%@v%@", session, h];
     }
-    @synchronized(self) { _file = nil; _variants = variants; _playlists = playlists; _audioNames = names; _sounds = sounds; _sound = nil; }
+    @synchronized(self) { self.lap = 0; _file = nil; _variants = variants; _playlists = playlists; _audioNames = names; _sounds = sounds; _sound = nil; }
     return heights;
 }
 
@@ -463,6 +470,16 @@ static NSDictionary *FTAttributes(NSString *line) {
 - (NSArray *)sounds { @synchronized(self) { return _sounds; } }
 - (NSString *)sound { @synchronized(self) { return _sound; } }
 - (void)setSound:(NSString *)identity { @synchronized(self) { _sound = [identity copy]; } }
+
+- (void)chooseUsualSound {
+    NSString *language = [[NSUserDefaults standardUserDefaults] stringForKey:@"sound"], *found = nil;
+    NSString *(^family)(NSString *) = ^(NSString *l) { return (NSString *)[[l componentsSeparatedByString:@"-"] objectAtIndex:0]; };
+    NSArray *sounds = language ? self.sounds : nil;
+    for (NSDictionary *s in sounds) if (!found && [[s objectForKey:@"language"] isEqual:language]) found = [s objectForKey:@"id"];
+    // es-419 will do for es, and the other way round.
+    for (NSDictionary *s in sounds) if (!found && [family([s objectForKey:@"language"]) isEqual:family(language)]) found = [s objectForKey:@"id"];
+    self.sound = found;
+}
 
 // The playlist of the chosen sound in this group, else of the original. Call it while locked.
 - (NSString *)audioName:(NSString *)group {
@@ -515,17 +532,60 @@ static NSDictionary *FTAttributes(NSString *line) {
     }
 }
 
-- (NSString *)playlistOfTrack:(FTPlaylist *)p name:(NSString *)name {
-    if (![self loadTrack:p]) return nil;
-    NSMutableString *list = [NSMutableString string];
-    double longest = 1;
-    for (int i = 0; i < TrackCount(p->track); i++) @autoreleasepool {
+// iOS 5 fails near the end of a playlist whose sound is apart from the picture. When it has downloaded everything the
+// picture goes black, some 35 seconds before the end. A video below some 25 seconds does not even begin: the player
+// waits for more, for ever, and the media server takes memory until the system kills the app. So the list never ends
+// where the video does: it begins again, for two minutes more, and a short video goes round for ten.
+// FTPlayerView stops at the true end, or lets a short go round.
+static double FTListed(double length) { return length <= 180 ? 600 : length + 120; }
+
+static double FTLengthOf(Track *t) {
+    double sum = 0;
+    for (int i = 0; i < TrackCount(t); i++) {
         uint64_t offset;
         uint32_t size;
         double duration;
-        TrackPart(p->track, i, &offset, &size, &duration);
+        TrackPart(t, i, &offset, &size, &duration);
+        sum += duration;
+    }
+    return sum;
+}
+
+// The times go on from lap to lap, so picture and sound, which differ by a moment, need laps of one length.
+// Blocks the calling thread.
+- (double)lapWith:(FTPlaylist *)p {
+    FTPlaylist *other = nil;
+    @synchronized(self) {
+        BOOL picture = [p->ext isEqualToString:@"ts"];
+        for (FTVariant *v in _variants) {
+            if (_height && v->height != _height) continue;
+            NSString *name = picture ? [self audioName:v->audio] : v->url;
+            if (name && !other) other = [_playlists objectForKey:name];
+        }
+    }
+    double lap = FTLengthOf(p->track);
+    return other && other->index && [self loadTrack:other] ? MAX(lap, FTLengthOf(other->track)) : lap;
+}
+
+- (NSString *)playlistOfTrack:(FTPlaylist *)p name:(NSString *)name {
+    if (![self loadTrack:p]) return nil;
+    NSMutableString *list = [NSMutableString string];
+    double longest = 1, lap = [self lapWith:p], listed = 0, end = FTListed(lap);
+    int count = TrackCount(p->track);
+    if (lap < 0.1) return nil;
+    p->lap = lap;
+    @synchronized(self) {
+        if ([[_playlists allValues] containsObject:p]) self.lap = lap;      // else another video is open by now
+    }
+    for (int n = 0; listed < end; n++) @autoreleasepool {
+        uint64_t offset;
+        uint32_t size;
+        double duration;
+        TrackPart(p->track, n % count, &offset, &size, &duration);
+        if (n % count == count - 1) duration = (n / count + 1) * lap - listed;
+        listed += duration;
         longest = MAX(longest, duration);
-        [list appendFormat:@"#EXTINF:%.3f,\n/%@/s/%@/%d.%@\n", duration, _token, name, i, p->ext];
+        [list appendFormat:@"#EXTINF:%.3f,\n/%@/s/%@/%d.%@\n", duration, _token, name, n, p->ext];
     }
     return [NSString stringWithFormat:@"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n%@#EXT-X-ENDLIST\n", (int)ceil(longest), list];
 }
@@ -560,10 +620,12 @@ static NSDictionary *FTAttributes(NSString *line) {
     }
     if (!vod) prefix = @"";
     long long seq = 0;
+    double length = 0;
     NSMutableString *out = [NSMutableString string];
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
     for (NSString *l in lines) @autoreleasepool {
         if ([l hasPrefix:@"#EXT-X-MEDIA-SEQUENCE:"]) seq = [[l substringFromIndex:22] longLongValue];
+        if ([l hasPrefix:@"#EXTINF:"]) length += [[l substringFromIndex:8] doubleValue];
         if ([l hasPrefix:@"http"]) {
             NSString *tail = [NSString stringWithString:[l substringFromIndex:[prefix length]]];
             [found setObject:tail forKey:[NSNumber numberWithLongLong:seq]];
@@ -578,6 +640,26 @@ static NSDictionary *FTAttributes(NSString *line) {
         if (vod) [p->segments removeAllObjects];
         else for (NSNumber *k in [p->segments allKeys]) if ([k longLongValue] < seq - 2000) [p->segments removeObjectForKey:k];
         [p->segments addEntriesFromDictionary:found];
+    }
+    // Here too the list goes on behind the end. These segments keep their times, so a lap is a discontinuity.
+    NSUInteger from = [out rangeOfString:@"#EXTINF:"].location, to = [out rangeOfString:@"#EXT-X-ENDLIST"].location;
+    if (vod && length > 1 && from < to && to != NSNotFound) {
+        NSArray *one = [[out substringWithRange:NSMakeRange(from, to - from)] componentsSeparatedByString:@"\n"];
+        NSMutableString *more = [NSMutableString string];
+        for (double listed = length, end = FTListed(length); listed < end;) @autoreleasepool {
+            [more appendString:@"#EXT-X-DISCONTINUITY\n"];
+            for (NSString *l in one) {
+                if ([l hasPrefix:@"#EXTINF:"]) {
+                    if (listed >= end) break;
+                    listed += [[l substringFromIndex:8] doubleValue];
+                }
+                if ([l length]) [more appendFormat:@"%@\n", l];
+            }
+        }
+        [out insertString:more atIndex:to];
+        @synchronized(self) {
+            if ([p->ext isEqualToString:@"ts"] && [[_playlists allValues] containsObject:p]) self.lap = length;
+        }
     }
     return out;
 }

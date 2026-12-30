@@ -13,8 +13,9 @@ int TrackCount(const Track *);          // parts in the index
 void TrackPart(const Track *, int part, uint64_t *offset, uint32_t *size, double *duration);
 
 // Converts one part while it is being downloaded. `write` returns 0 to stop. The track must outlive it.
+// later: seconds added to its times; place: its number in the playlist, where a part can come several times.
 typedef struct Remux Remux;
-Remux *RemuxOpen(const Track *, int part, int (*write)(void *context, const void *bytes, size_t length), void *context);
+Remux *RemuxOpen(const Track *, int part, double later, int place, int (*write)(void *context, const void *bytes, size_t length), void *context);
 int RemuxFeed(Remux *, const uint8_t *bytes, size_t length);     // 0 when broken or stopped
 int RemuxFinish(Remux *);                                       // 0 when something is missing
 void RemuxClose(Remux *);

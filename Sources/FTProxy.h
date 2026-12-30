@@ -16,10 +16,14 @@
 @property (nonatomic, readonly) NSArray *sounds;
 // The id of the one that urlForHeight: plays from now on; nil or an unknown one = the original.
 @property (nonatomic, copy) NSString *sound;
+- (void)chooseUsualSound;          // the dub in the language chosen last time (default "sound"), else the original
 + (BOOL)canPlayWidth:(int)w height:(int)h fps:(double)fps;
 // The same for a single MP4 file with H.264 and AAC.
 - (void)openFile:(NSString *)address height:(int)height;
 // maxHeight 0 = automatic choice among all of them.
 - (NSURL *)urlForHeight:(int)height;
+// The true length of the open video: the system player gets a longer one, which begins again there.
+// 0 = not known yet, a live stream or a single file.
+@property (readonly) double lap;
 - (void)ensureRunning;
 @end

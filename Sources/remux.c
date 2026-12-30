@@ -186,7 +186,8 @@ enum { kPacket = 188, kPackets = 64, kVideoPid = 0x100, kMapPid = 0x1000 };
 
 struct Remux {
     const Track *t;
-    int part, stopped, tagged, counter;
+    int part, place, stopped, tagged, counter;
+    uint64_t later;                         // at 90 kHz
     int (*write)(void *, const void *, size_t);
     void *context;
     uint8_t *in; size_t have, room;         // what has arrived and is not used yet
@@ -197,12 +198,14 @@ struct Remux {
     uint8_t out[kPacket * kPackets]; size_t filled;
 };
 
-Remux *RemuxOpen(const Track *t, int part, int (*write)(void *, const void *, size_t), void *context) {
+Remux *RemuxOpen(const Track *t, int part, double later, int place, int (*write)(void *, const void *, size_t), void *context) {
     if (part < 0 || part >= t->count) return NULL;
     Remux *r = calloc(1, sizeof *r);
     if (!r) return NULL;
     r->t = t;
     r->part = part;
+    r->place = place;
+    r->later = (uint64_t)(later * 90000 + 0.5);
     r->write = write;
     r->context = context;
     return r;
@@ -234,10 +237,11 @@ static void Put(Remux *r, const void *bytes, size_t length) {
 }
 
 // 90 kHz. Ten seconds are added so that nothing is negative.
-static uint64_t Clock(const Track *t, int64_t time) {
+static uint64_t Clock(const Remux *r, int64_t time) {
+    const Track *t = r->t;
     time -= t->shift;
     int64_t whole = time / t->scale, rest = time % t->scale;
-    return (uint64_t)(900000 + whole * 90000 + rest * 90000 / t->scale) & 0x1FFFFFFFFull;
+    return ((uint64_t)(900000 + whole * 90000 + rest * 90000 / t->scale) + r->later) & 0x1FFFFFFFFull;
 }
 
 static void PutTable(Remux *r, int pid, const uint8_t *section, size_t length) {
@@ -246,7 +250,7 @@ static void PutTable(Remux *r, int pid, const uint8_t *section, size_t length) {
     p[0] = 0x47;
     p[1] = (uint8_t)(0x40 | pid >> 8);
     p[2] = (uint8_t)pid;
-    p[3] = (uint8_t)(0x10 | (r->part & 15));    // there is one in each segment
+    p[3] = (uint8_t)(0x10 | (r->place & 15));    // there is one in each segment
     p[4] = 0;
     memcpy(p + 5, section, length);
     uint32_t crc = 0xFFFFFFFF;
@@ -336,7 +340,7 @@ static int PutVideo(Remux *r, uint8_t *data, const Sample *s, int last) {
         memcpy(data + at, "\0\0\0\1", 4);
         at += 4 + length;
     }
-    uint64_t dts = Clock(r->t, (int64_t)r->time), pts = Clock(r->t, (int64_t)r->time + s->delay);
+    uint64_t dts = Clock(r, (int64_t)r->time), pts = Clock(r, (int64_t)r->time + s->delay);
     size_t sets = key ? r->t->setsLength : 0;
     uint8_t *head = malloc(19 + 6 + sets);
     if (!head) return 0;
@@ -359,7 +363,7 @@ static int PutAudio(Remux *r, const uint8_t *data, const Sample *s) {
         static const char owner[] = "com.apple.streaming.transportStreamTimestamp";
         uint8_t tag[20 + sizeof owner + 8] = {'I', 'D', '3', 4, 0, 0, 0, 0, 0, 10 + sizeof owner + 8, 'P', 'R', 'I', 'V', 0, 0, 0, sizeof owner + 8, 0, 0};
         memcpy(tag + 20, owner, sizeof owner);
-        uint64_t time = Clock(t, (int64_t)r->time);
+        uint64_t time = Clock(r, (int64_t)r->time);
         for (int i = 0; i < 8; i++) tag[20 + (int)sizeof owner + i] = (uint8_t)(time >> (56 - 8 * i));
         Put(r, tag, sizeof tag);
         r->tagged = 1;

@@ -259,6 +259,7 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
     w.subscribed = [FTGet(FTFind(owner, @"subscribeButtonRenderer"), @"subscribed") boolValue];
     id like = FTFind(FTGet(results, @"results"), @"likeStatus") ?: FTFind(json, @"likeStatus");
     w.likeStatus = [like isKindOfClass:[NSString class]] ? like : nil;
+    w.likes = FTText(FTFind(FTGet(results, @"results"), @"likeCountText"));
 
     FTPage *page = [FTPage pageWithJSON:FTGet(results, @"pivot")];
     NSMutableArray *related = [NSMutableArray array];

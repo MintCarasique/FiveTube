@@ -363,6 +363,18 @@ The signature surface: black, inside a dark bezel with a thin light edge.
 - **Controls:** lie over black at 35%. They disappear 4 seconds after the last use while playing and stay while paused. A tap brings them back.
 - **Waiting and failing:** the system's large white spinner. On failure, a plain sentence and a "Try Again" steel key.
 
+### Television
+
+Shorts have a set of their own: every video is a channel, numbered from 01 at each launch. The page has no navigation bar, because the tab already says "Shorts".
+
+- **Cabinet:** black gloss (#5B616C to #15171A) with corners of 20 and a thin chrome line. It is 932 high upright, 676 on its side and 632 above the comments. The tube is 9 to 16 in a black frame of 11.
+- **Panel:** 186 wide, from the top: the red number, the speaker, "Full screen", the keys, the knob. What is used most lies lowest, where the thumb of the hand that holds the iPad reaches it. On its side the television stands at that edge and the comments take the other one. The setting "Controls on the Left" mirrors all of it.
+- **Knob:** twelve clicks in a turn, without an end. A touch is one channel forward. While it turns the number runs along, and only letting go loads a channel. Between two clicks the pointer follows the finger at 40%.
+- **Noise:** five grey pictures of 240×427 at 20 a second, silent, with greys from 34 to 148. It is shown only while a channel is loading, then the picture comes through in 0.3 s.
+- **Green number:** Courier Bold 46 at the top right of the tube while switching, and for 2 s after the picture has come.
+- **Full screen:** the picture above a deck with the same keys. Only the key opens it. A touch on the picture pauses, here as on the television, and another one goes on.
+- **Failure:** the noise ends, the tube shows the reason and "Try Again", the plate says "No signal". The knob and the swipe go on working. A channel without a picture is tuned again after 12 seconds, and fails after 12 more.
+
 ### Motion
 
 System transitions only: push, popover, status bar fade. The one custom animation is the splash, which starts to fade as soon as the first screen is ready and takes 0.4 seconds.
@@ -386,7 +398,7 @@ System transitions only: push, popover, status bar fade. The one custom animatio
 ### Don't:
 
 - **Don't** use flat iOS 7+ style: thin type, borderless text buttons, flat fills or translucent blur.
-- **Don't** borrow the modern YouTube look: rounded thumbnails, pill chips, a flat dark feed or Shorts-style layouts.
+- **Don't** borrow the modern YouTube look: rounded thumbnails, pill chips, a flat dark feed or YouTube's own full-page layout of Shorts. Here they are a television.
 - **Don't** use brushed aluminium. The bars are smooth silver.
 - **Don't** set red text on paper in Signal Red (#FF4A3D); use Oxide Red (#B3170D).
 - **Don't** use red for an ordinary action. A key is red only when it is on.

@@ -1,6 +1,7 @@
 #import "FTAuth.h"
 #import "FTCore.h"
 #import "FTFeedVC.h"
+#import "FTShortsVC.h"
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
@@ -15,7 +16,7 @@
 
 @interface FTTabs : UITabBarController
 @end
-@implementation FTTabs
+@implementation FTTabs { FTNav *_shorts; }
 - (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o { return YES; }
 
 // On iOS 5 the pictures are exactly as high as the bars. The simulator's bars are higher, there they stretch.
@@ -50,12 +51,26 @@ static UIImage *FTBarImage(UIImage *i) {
     NSString *titles[] = {FTStr(@"Home"), FTStr(@"Explore"), FTStr(@"Subscriptions"), FTStr(@"Library")};
     FTIcon icons[] = {FTIconHome, FTIconExplore, FTIconHeart, FTIconBookmark};
     NSMutableArray *a = [NSMutableArray array];
-    for (int i = 0; i < 4; i++) {
-        FTNav *n = [[FTNav alloc] initWithRootViewController:pages[i]];
-        n.tabBarItem = [[UITabBarItem alloc] initWithTitle:titles[i] image:FTIconImage(icons[i], 28, [UIColor whiteColor]) tag:i];
-        [a addObject:n];
-    }
+    for (int i = 0; i < 4; i++) [a addObject:[self tab:pages[i] title:titles[i] icon:icons[i]]];
     self.viewControllers = a;
+    [self shortsChanged];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(shortsChanged) name:FTShortsChanged object:nil];
+}
+- (FTNav *)tab:(UIViewController *)page title:(NSString *)title icon:(FTIcon)icon {
+    FTNav *n = [[FTNav alloc] initWithRootViewController:page];
+    n.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:FTIconImage(icon, 28, [UIColor whiteColor]) tag:0];
+    return n;
+}
+// The setting brings the tab in the middle and takes it away.
+- (void)shortsChanged {
+    BOOL show = [[NSUserDefaults standardUserDefaults] boolForKey:@"showShorts"];
+    if (show == (_shorts != nil)) return;
+    UIViewController *now = self.selectedViewController;
+    NSMutableArray *a = [NSMutableArray arrayWithArray:self.viewControllers];
+    if (show) [a insertObject:_shorts = [self tab:[[FTShortsVC alloc] init] title:FTStr(@"Shorts") icon:FTIconTV] atIndex:2];
+    else { [a removeObject:_shorts]; _shorts = nil; }
+    self.viewControllers = a;
+    if ([a containsObject:now]) self.selectedViewController = now;
 }
 @end
 
