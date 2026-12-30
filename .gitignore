@@ -3,3 +3,5 @@ build/
 .claude/
 # Screenshots and texts for posts
 reddit/
+# Working files of the design tool
+.impeccable/
