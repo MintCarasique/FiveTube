@@ -1,6 +1,6 @@
 # Working on FiveTube
 
-The app is written in Objective‑C for iOS 5 (armv7), 256 MB of memory and a 1024×768 screen. [PRODUCT.md](PRODUCT.md) describes what it is for, [DESIGN.md](DESIGN.md) how it looks.
+The app is written in Objective‑C for iOS 5 (armv7), 256 MB of memory and a 1024×768 screen. It should look and behave like an app of that time: stock controls of iOS 5, dressed by `Sources/FTSkin.m`.
 
 ## Building
 

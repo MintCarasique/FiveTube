@@ -5,3 +5,5 @@ build/
 reddit/
 # Working files of the design tool
 .impeccable/
+/PRODUCT.md
+/DESIGN.md
