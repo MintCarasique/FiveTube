@@ -226,6 +226,25 @@ static FTParts Parts(CGSize b, BOOL horizontal) {
     return p;
 }
 
+// Old videos come with black bars baked into the picture's sides. Looks at the finished picture, which costs next to nothing.
+static BOOL HasBars(CGContextRef c) {
+    const unsigned char *p = CGBitmapContextGetData(c);
+    if (!p || CGBitmapContextGetBitsPerPixel(c) != 32) return NO;
+    size_t w = CGBitmapContextGetWidth(c), h = CGBitmapContextGetHeight(c), row = CGBitmapContextGetBytesPerRow(c), bar = w * 11 / 100;
+    int seen = 0, left = 0, right = 0;
+    for (size_t y = 2; y + 2 < h; y += 4) {
+        const unsigned char *line = p + y * row;
+#define FT_LIGHT(x) MAX(MAX(line[(x) * 4], line[(x) * 4 + 1]), line[(x) * 4 + 2])
+        for (size_t x = 0; x < bar; x += 3) if (FT_LIGHT(x) > 24 || FT_LIGHT(w - 1 - x) > 24) return NO;
+        // Something must begin right behind the bars, or else it is only a dark picture.
+        seen++;
+        if (FT_LIGHT(w * 14 / 100) > 40) left++;
+        if (FT_LIGHT(w - 1 - w * 14 / 100) > 40) right++;
+#undef FT_LIGHT
+    }
+    return left * 6 > seen && right * 6 > seen;
+}
+
 static UIImage *DrawPicture(FTItem *item, CGSize size, UIImage *src) {
     CGRect box = CGRectMake(0, 0, size.width, size.height);
     UIGraphicsBeginImageContextWithOptions(size, YES, 0);
@@ -249,45 +268,67 @@ static UIImage *DrawPicture(FTItem *item, CGSize size, UIImage *src) {
         CGContextSetInterpolationQuality(c, kCGInterpolationLow);
         [src drawInRect:CGRectMake(CGRectGetMidX(r) - s.width / 2, CGRectGetMidY(r) - s.height / 2, s.width, s.height)];
         CGContextRestoreGState(c);
+        if (item.kind != FTItemChannel) {
+            if (HasBars(c)) {
+                // A print of its own format, 4:3.
+                CGFloat side = ceilf(size.width / 8) + 1;
+                [[FTSkin print] set];
+                UIRectFill(CGRectMake(0, 0, side, size.height));
+                UIRectFill(CGRectMake(size.width - side, 0, side, size.height));
+                box = CGRectInset(box, side, 0);
+            }
+            CGContextSetInterpolationQuality(c, kCGInterpolationNone);
+            [[FTSkin gloss] drawInRect:CGRectMake(box.origin.x, 0, box.size.width, floorf(size.height / 2))];
+        }
     }
-    [[UIColor colorWithWhite:0 alpha:0.45f] set];
-    UIRectFrameUsingBlendMode(box, kCGBlendModeNormal);
-    if ([item.badge length]) {
-        UIFont *f = [UIFont boldSystemFontOfSize:12];
-        CGSize s = [item.badge sizeWithFont:f];
-        CGRect r = CGRectMake(size.width - ceilf(s.width) - 14, size.height - 25, ceilf(s.width) + 8, 19);
-        [(item.live ? [UIColor colorWithRed:1 green:0.29f blue:0.24f alpha:1] : [UIColor colorWithWhite:0 alpha:0.8f]) set];
-        [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:3] fill];
-        [[UIColor whiteColor] set];
-        [item.badge drawInRect:CGRectMake(r.origin.x + 4, r.origin.y + 2, s.width + 1, 16) withFont:f];
-    }
-    if (item.progress > 0.01f) {
-        [[UIColor colorWithWhite:0 alpha:0.6f] set];
-        UIRectFillUsingBlendMode(CGRectMake(0, size.height - 4, size.width, 4), kCGBlendModeNormal);
-        [[UIColor colorWithRed:1 green:0.29f blue:0.24f alpha:1] set];
-        UIRectFill(CGRectMake(0, size.height - 4, size.width * MIN(1, item.progress), 4));
+    if (item.kind != FTItemChannel) {
+        [[UIColor colorWithWhite:0 alpha:0.45f] set];
+        UIRectFrameUsingBlendMode(box, kCGBlendModeNormal);
     }
     UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return out;
 }
 
-static UIImage *DrawText(FTItem *item, CGSize size) {
+// The title hangs from the top; the channel, the numbers and the length stand on the lower edge, level in all cards of a row.
+static UIImage *DrawText(FTItem *item, CGSize size, BOOL horizontal) {
     UIGraphicsBeginImageContextWithOptions(size, YES, 0);
     [[FTSkin print] set];
     UIRectFill(CGRectMake(0, 0, size.width, size.height));
     UIFont *title = [UIFont boldSystemFontOfSize:14], *small = [UIFont systemFontOfSize:12];
-    CGFloat w = size.width - 12, y = 5;
+    CGFloat w = size.width - 12, y = horizontal ? 4 : 11;
+    if (item.progress > 0.01f) {
+        // Under the picture, as wide as the picture; beside it, under the title.
+        CGRect r = horizontal ? CGRectMake(6, 43, w, 6) : CGRectMake(5, 3, size.width - 10, 6);
+        CGContextRef c = UIGraphicsGetCurrentContext();
+        [[FTSkin groove:NO] drawInRect:r];
+        CGContextSaveGState(c);
+        UIRectClip(CGRectMake(r.origin.x, r.origin.y, MAX(5, roundf(r.size.width * MIN(1, item.progress))), 5));
+        [[FTSkin groove:YES] drawInRect:r];
+        CGContextRestoreGState(c);
+    }
     [[UIColor colorWithRed:0.137f green:0.153f blue:0.176f alpha:1] set];
     CGSize ts = [item.title sizeWithFont:title constrainedToSize:CGSizeMake(w, 36) lineBreakMode:FTBreakTail];
     [item.title drawInRect:CGRectMake(6, y, w, ts.height) withFont:title lineBreakMode:FTBreakTail];
-    [[UIColor colorWithRed:0.424f green:0.435f blue:0.459f alpha:1] set];
-    y += ts.height + 2;
-    for (NSString *line in [NSArray arrayWithObjects:item.byline ?: @"", item.meta ?: @"", nil]) {
-        if (![line length]) continue;
-        [line drawInRect:CGRectMake(6, y, w, 16) withFont:small lineBreakMode:FTBreakTail];
-        y += 16;
+    // The length shares the line of the channel: the views and the date are longer than most names.
+    CGFloat last = size.height - 19, line = last - 16, room = w;
+    if ([item.badge length]) {
+        UIFont *bold = [UIFont boldSystemFontOfSize:12];
+        CGFloat bw = MIN(ceilf([item.badge sizeWithFont:bold].width), 100), x = size.width - 6 - bw;
+        // Some shelves give the channel, the views and the date in one line, and leave the other one free.
+        BOOL below = ![item.meta length] && !item.live && [item.byline sizeWithFont:small].width > x - 14;
+        if (item.live) {
+            x -= 5;
+            [[FTTheme accent] set];
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x - 5, line - 1, bw + 10, 17) cornerRadius:3] fill];
+            [[UIColor whiteColor] set];
+        }
+        [item.badge drawInRect:CGRectMake(x, below ? last : line, bw + 1, 16) withFont:bold lineBreakMode:FTBreakTail];
+        if (!below) room = x - (item.live ? 5 : 0) - 8 - 6;
     }
+    [[UIColor colorWithRed:0.424f green:0.435f blue:0.459f alpha:1] set];
+    [item.byline drawInRect:CGRectMake(6, line, room, 16) withFont:small lineBreakMode:FTBreakTail];
+    [item.meta drawInRect:CGRectMake(6, last, w, 16) withFont:small lineBreakMode:FTBreakTail];
     UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return out;
@@ -298,6 +339,7 @@ static UIImage *DrawText(FTItem *item, CGSize size) {
     NSString *key;
     FTItem *item;
     CGSize size;
+    BOOL horizontal;
     NSMutableArray *cards;      // who waits for it; empty when it is only expected
 }
 @end
@@ -319,7 +361,8 @@ static UIImage *DrawText(FTItem *item, CGSize size) {
 @interface FTCard () {
 @public
     UIImageView *_picture, *_text;
-    UIView *_shade;
+    UIImageView *_shade;
+    CGRect _shaded;                         // the frame the shade was drawn for
     NSString *_pictureKey, *_textKey;
     CGSize _made;                           // the size the keys were made for
 }
@@ -343,11 +386,11 @@ static UIImage *DrawText(FTItem *item, CGSize size) {
 }
 
 - (NSString *)keyFor:(FTItem *)i size:(CGSize)s {
-    if (_texts) return [NSString stringWithFormat:@"%d %@\n%@\n%@", (int)s.width, i.title, i.byline, i.meta];
-    return [NSString stringWithFormat:@"%d %@ %@ %d %@", (int)s.width, i.itemId, i.badge, (int)(i.progress * 100), i.kind == FTItemVideo ? nil : i.thumb];
+    if (_texts) return [NSString stringWithFormat:@"%d %d %d %d %@\n%@\n%@\n%@", (int)s.width, (int)s.height, (int)(i.progress * 100), i.live, i.badge, i.title, i.byline, i.meta];
+    return [NSString stringWithFormat:@"%d %@ %@", (int)s.width, i.itemId, i.kind == FTItemVideo ? nil : i.thumb];
 }
 
-- (UIImage *)get:(NSString *)key item:(FTItem *)item size:(CGSize)size card:(FTCard *)card {
+- (UIImage *)get:(NSString *)key item:(FTItem *)item size:(CGSize)size horizontal:(BOOL)horizontal card:(FTCard *)card {
     UIImage *ready = [_cache objectForKey:key];
     if (ready || size.width < 1 || size.height < 1) return ready;
     FTJob *j = [_jobs objectForKey:key];
@@ -356,6 +399,7 @@ static UIImage *DrawText(FTItem *item, CGSize size) {
         j->key = key;
         j->item = item;
         j->size = size;
+        j->horizontal = horizontal;
         j->cards = [[NSMutableArray alloc] init];
         [_jobs setObject:j forKey:key];
         [(card ? _wanted : _expected) addObject:j];
@@ -408,7 +452,7 @@ static UIImage *DrawText(FTItem *item, CGSize size) {
 - (void)makeText:(FTJob *)j done:(void (^)(UIImage *, BOOL))done {
     static dispatch_queue_t queue;
     if (!queue) queue = dispatch_queue_create("FTTexts", NULL);
-    dispatch_async(queue, ^{ @autoreleasepool { done(DrawText(j->item, j->size), YES); } });
+    dispatch_async(queue, ^{ @autoreleasepool { done(DrawText(j->item, j->size, j->horizontal), YES); } });
 }
 
 // Previews of videos stay on disk: opening one is much cheaper for the A4 than a TLS connection.
@@ -462,6 +506,8 @@ static NSString *PicturePath(FTItem *i) {
 
 #pragma mark Cards
 
+static const CGFloat kRowGap = 8;
+
 @implementation FTCard
 
 - (id)initWithFrame:(CGRect)f {
@@ -479,8 +525,8 @@ static NSString *PicturePath(FTItem *i) {
     return self;
 }
 
-// An even height keeps the threads of the fabric in step from row to row.
-+ (CGFloat)heightForWidth:(CGFloat)w { return ceilf((floorf((w - 20) * 9 / 16) + 9 + 6 + 36 + 34 + 12) / 2) * 2; }
+// With 8 of fabric below the card, as prints are 16 apart in both directions. An even height keeps the threads in step from row to row.
++ (CGFloat)heightForWidth:(CGFloat)w { return ceilf((floorf((w - 20) * 9 / 16) + 102 + kRowGap) / 2) * 2; }
 
 - (void)setItem:(FTItem *)item {
     if (_item == item) return;
@@ -508,27 +554,73 @@ static NSString *PicturePath(FTItem *i) {
     FTParts p = Parts(b, _horizontal);
     _picture.frame = p.picture;
     _text.frame = p.text;
-    _shade.frame = CGRectMake(4, 3, b.width - 8, b.height - 8);
     FTMaker *pictures = [FTMaker pictures], *texts = [FTMaker texts];
     _pictureKey = [pictures keyFor:_item size:p.picture.size];
     _textKey = [texts keyFor:_item size:p.text.size];
-    _picture.image = [pictures get:_pictureKey item:_item size:p.picture.size card:self];
-    _text.image = [texts get:_textKey item:_item size:p.text.size card:self];
+    _picture.image = [pictures get:_pictureKey item:_item size:p.picture.size horizontal:_horizontal card:self];
+    _text.image = [texts get:_textKey item:_item size:p.text.size horizontal:_horizontal card:self];
 }
 
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
     if (h && !_shade) {
-        _shade = [[UIView alloc] initWithFrame:CGRectInset(self.bounds, 4, 4)];
-        _shade.backgroundColor = [[FTTheme accent] colorWithAlphaComponent:0.25f];
-        _shade.userInteractionEnabled = NO;
+        _shade = [[UIImageView alloc] initWithFrame:CGRectZero];
         [self addSubview:_shade];
     }
+    if (h && (!_shade.image || !CGRectEqualToRect(_shaded, self.frame))) {
+        _shaded = self.frame;
+        _shade.frame = self.bounds;
+        _shade.image = [FTSkin pressedCard:_shaded bare:_item.kind == FTItemPlaylist];
+    }
+    // Kept only while it is needed: it is as large as the whole card.
+    if (!h) _shade.image = nil;
     _shade.hidden = !h;
 }
 @end
 
-@interface FTCardCell () { NSMutableArray *_cards; NSUInteger _columns, _count; BOOL _horizontal; UIImageView *_paper; CGSize _paperSize; NSUInteger _paperCount, _paperColumns; }
+@implementation FTPocket {
+    FTButton *_key;
+    UILabel *_message;
+    UIActivityIndicatorView *_spinner;
+}
+- (id)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        self.isAccessibilityElement = YES;
+        _key = [FTButton icon:FTIconNone label:FTStr(@"More") target:nil action:NULL];
+        _key.filled = YES;
+        _key.userInteractionEnabled = NO;
+        _message = FTEngrave(FTLabel(14, NO, [FTTheme light]), NO);
+        _message.text = FTStr(@"Could not load");
+        _message.textAlignment = FTAlignCenter;
+        _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+        for (UIView *v in [NSArray arrayWithObjects:_message, _key, _spinner, nil]) [self addSubview:v];
+    }
+    return self;
+}
+- (void)setShelf:(FTShelf *)shelf { _shelf = shelf; [self update]; }
+- (void)update {
+    BOOL loading = _shelf.loading, failed = _shelf.failed && !loading;
+    _key.hidden = loading;
+    _key.label = failed ? FTStr(@"Try Again") : FTStr(@"More");
+    _message.hidden = !failed;
+    if (loading) [_spinner startAnimating]; else [_spinner stopAnimating];
+    self.enabled = !loading;
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", loading ? FTStr(@"Loading…") : failed ? [NSString stringWithFormat:@"%@, %@", _message.text, _key.label] : _key.label, _shelf.title ?: @""];
+    self.accessibilityTraits = UIAccessibilityTraitButton | (loading ? UIAccessibilityTraitNotEnabled : 0);
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize b = self.bounds.size;
+    CGFloat x = floorf(b.width / 2), y = floorf(b.height / 2);
+    _key.frame = CGRectMake(x - 60, y - 22 + (_message.hidden ? 0 : 12), 120, 44);
+    _message.frame = CGRectMake(14, y - 42, b.width - 28, 20);
+    _spinner.center = CGPointMake(x + 0.5f, y + 0.5f);
+}
+- (void)setHighlighted:(BOOL)h { [super setHighlighted:h]; _key.highlighted = h; }
+@end
+
+@interface FTCardCell () { BOOL _pocketed, _paperPocketed; NSMutableArray *_cards; NSUInteger _columns, _count; BOOL _horizontal; UIImageView *_paper; CGSize _paperSize; NSUInteger _paperCount, _paperColumns, _stacks, _paperStacks; }
 @end
 
 @implementation FTCardCell
@@ -536,20 +628,32 @@ static NSString *PicturePath(FTItem *i) {
 static CGRect CardFrame(CGSize row, NSUInteger columns, NSUInteger i, BOOL horizontal) {
     CGFloat gap = horizontal ? 0 : 8, side = horizontal ? 6 : 14;
     CGFloat w = floorf((row.width - side * 2 - gap * (columns - 1)) / columns);
-    return CGRectMake(side + (w + gap) * i, 0, w, row.height);
+    return CGRectMake(side + (w + gap) * i, 0, w, row.height - (horizontal ? 0 : kRowGap));
+}
+
+// The same place as the paper of a card, without its shadow.
+static CGRect PocketFrame(CGSize row, NSUInteger columns, NSUInteger i) {
+    CGRect f = CardFrame(row, columns, i, NO);
+    return CGRectMake(f.origin.x + 4, 3, f.size.width - 8, f.size.height - 8);
 }
 
 // Fabric with empty prints and their shadows in one opaque picture, the same for all rows of a kind.
-static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL horizontal) {
+// Every bit of stacks is a playlist: two more prints show under it.
+static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, NSUInteger stacks, BOOL pocket, BOOL horizontal) {
     static NSCache *cache;
-    if (!cache) { cache = [[NSCache alloc] init]; [cache setCountLimit:4]; }
-    NSString *key = [NSString stringWithFormat:@"%d %d %d %d %d", (int)row.width, (int)row.height, (int)columns, (int)count, horizontal];
+    if (!cache) { cache = [[NSCache alloc] init]; [cache setCountLimit:6]; }
+    NSString *key = [NSString stringWithFormat:@"%d %d %d %d %d %d %d", (int)row.width, (int)row.height, (int)columns, (int)count, (int)stacks, pocket, horizontal];
     UIImage *i = [cache objectForKey:key];
     if (i) return i;
     UIGraphicsBeginImageContextWithOptions(row, YES, 0);
     [[FTSkin fabric] set];
     UIRectFill(CGRectMake(0, 0, row.width, row.height));
-    for (NSUInteger n = 0; n < count; n++) [[FTSkin card] drawInRect:CardFrame(row, columns, n, horizontal)];
+    for (NSUInteger n = 0; n < count; n++) {
+        CGRect f = CardFrame(row, columns, n, horizontal);
+        if (stacks >> n & 1) for (int k = 2; k > 0; k--) [[FTSkin card] drawInRect:CGRectOffset(CGRectInset(f, 4 * k, 0), 0, (horizontal ? 2 : 4) * k)];
+        [[FTSkin card] drawInRect:f];
+    }
+    if (pocket) [FTSkin drawPocketIn:PocketFrame(row, columns, count)];
     i = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     if (i) [cache setObject:i forKey:key];
@@ -562,8 +666,8 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
     [texts forgetExpected];
     FTParts p = Parts(CardFrame(size, columns, 0, horizontal).size, horizontal);
     for (NSArray *row in rows) for (FTItem *i in row) {
-        [pictures get:[pictures keyFor:i size:p.picture.size] item:i size:p.picture.size card:nil];
-        [texts get:[texts keyFor:i size:p.text.size] item:i size:p.text.size card:nil];
+        [pictures get:[pictures keyFor:i size:p.picture.size] item:i size:p.picture.size horizontal:horizontal card:nil];
+        [texts get:[texts keyFor:i size:p.text.size] item:i size:p.text.size horizontal:horizontal card:nil];
     }
 }
 
@@ -579,6 +683,10 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
     _columns = MAX(1u, columns);
     _horizontal = horizontal;
     _count = [items count];
+    _pocketed = NO;
+    _pocket.hidden = YES;
+    _stacks = 0;
+    for (NSUInteger i = 0; i < _count; i++) if ([(FTItem *)[items objectAtIndex:i] kind] == FTItemPlaylist) _stacks |= 1u << i;
     while ([_cards count] < _count) {
         FTCard *c = [[FTCard alloc] initWithFrame:CGRectZero];
         [c addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
@@ -593,18 +701,32 @@ static UIImage *Paper(CGSize row, NSUInteger columns, NSUInteger count, BOOL hor
     }
     [self setNeedsLayout];
 }
+- (void)showPocket:(FTShelf *)shelf target:(id)target action:(SEL)action {
+    if (!_pocket) {
+        _pocket = [[FTPocket alloc] initWithFrame:CGRectZero];
+        [_pocket addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:_pocket];
+    }
+    _pocketed = YES;
+    _pocket.hidden = NO;
+    _pocket.shelf = shelf;
+    [self setNeedsLayout];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize b = self.contentView.bounds.size;
     if (b.width < 1 || b.height < 1) return;
     // When the device turns, the width changes first and the number of columns a moment later.
-    if (!CGSizeEqualToSize(b, _paperSize) || _count != _paperCount || _columns != _paperColumns) {
+    if (!CGSizeEqualToSize(b, _paperSize) || _count != _paperCount || _columns != _paperColumns || _stacks != _paperStacks || _pocketed != _paperPocketed) {
         _paperSize = b;
         _paperCount = _count;
         _paperColumns = _columns;
-        _paper.image = Paper(b, _columns, _count, _horizontal);
+        _paperStacks = _stacks;
+        _paperPocketed = _pocketed;
+        _paper.image = Paper(b, _columns, _count, _stacks, _pocketed, _horizontal);
     }
     for (NSUInteger i = 0; i < _count; i++) [[_cards objectAtIndex:i] setFrame:CardFrame(b, _columns, i, _horizontal)];
+    if (_pocketed) _pocket.frame = PocketFrame(b, _columns, _count);
 }
 @end
 

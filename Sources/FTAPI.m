@@ -67,12 +67,12 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
 
 // TV client request, signed when the user is signed in. Retries once when the token was refused.
 + (void)tv:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(id json, NSError *error))block {
-    [self tv:endpoint client:FTClientTV body:body mask:mask completion:block];
+    [self tv:endpoint client:FTClientTV body:body mask:mask visitor:nil completion:block];
 }
 
-+ (void)tv:(NSString *)endpoint client:(FTClient)client body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(id json, NSError *error))block {
++ (void)tv:(NSString *)endpoint client:(FTClient)client body:(NSDictionary *)body mask:(NSString *)mask visitor:(NSString *)visitor completion:(void (^)(id json, NSError *error))block {
     [[FTAuth shared] withHeader:^(NSString *header) {
-        [self post:endpoint client:client body:body mask:mask auth:header visitor:nil completion:^(id j, NSInteger status, NSError *e) {
+        [self post:endpoint client:client body:body mask:mask auth:header visitor:header ? nil : visitor completion:^(id j, NSInteger status, NSError *e) {
             if (status != 401 || !header) { block(j, e); return; }
             [[FTAuth shared] invalidateHeader];
             [[FTAuth shared] withHeader:^(NSString *fresh) {
@@ -82,8 +82,8 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     }];
 }
 
-+ (void)page:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask completion:(void (^)(FTPage *, NSError *))block {
-    [self tv:endpoint body:body mask:mask completion:^(id j, NSError *e) {
++ (void)page:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask visitor:(NSString *)visitor completion:(void (^)(FTPage *, NSError *))block {
+    [self tv:endpoint client:FTClientTV body:body mask:mask visitor:visitor completion:^(id j, NSError *e) {
         FTPage *p = j ? [FTPage pageWithJSON:j] : nil;
         FTMain(^{ block(p, e); });
     }];
@@ -99,16 +99,17 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
                 @"%@content.horizontalListRenderer.items.tileRenderer(contentId,contentType,metadata,header,onSelectCommand.reelWatchEndpoint.videoId),"
                 @"%@content.sectionListRenderer.continuations", root, shelf, shelf, root];
     }
-    [self page:@"browse" body:[NSDictionary dictionaryWithObject:browseId forKey:@"browseId"] mask:mask completion:block];
+    [self page:@"browse" body:[NSDictionary dictionaryWithObject:browseId forKey:@"browseId"] mask:mask visitor:nil completion:block];
 }
 
 + (void)search:(NSString *)query completion:(void (^)(FTPage *, NSError *))block {
     // The filter "videos only": otherwise the TV search is mostly Shorts.
-    [self page:@"search" body:[NSDictionary dictionaryWithObjectsAndKeys:query, @"query", @"EgIQAQ==", @"params", nil] mask:nil completion:block];
+    [self page:@"search" body:[NSDictionary dictionaryWithObjectsAndKeys:query, @"query", @"EgIQAQ==", @"params", nil] mask:nil visitor:nil completion:block];
 }
 
-+ (void)more:(NSString *)continuation search:(BOOL)search completion:(void (^)(FTPage *, NSError *))block {
-    [self page:search ? @"search" : @"browse" body:[NSDictionary dictionaryWithObject:continuation forKey:@"continuation"] mask:nil completion:block];
+// Without an account YouTube goes on only for the visitor it gave the beginning to.
++ (void)more:(NSString *)continuation visitor:(NSString *)visitor search:(BOOL)search completion:(void (^)(FTPage *, NSError *))block {
+    [self page:search ? @"search" : @"browse" body:[NSDictionary dictionaryWithObject:continuation forKey:@"continuation"] mask:nil visitor:visitor completion:block];
 }
 
 + (void)suggest:(NSString *)query completion:(void (^)(NSArray *))block {
@@ -199,7 +200,7 @@ static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilitySt
                                                     forKey:@"contentPlaybackContext"] forKey:@"playbackContext"];
         [self tv:@"player" client:FTClientTVOld body:body
             mask:@"playabilityStatus(status,reason),streamingData(hlsManifestUrl,formats(itag,url,signatureCipher,height),adaptiveFormats(itag,url,signatureCipher,mimeType,width,height,fps,bitrate,indexRange,isDrc,audioTrack.audioIsDefault)),videoDetails,captions.playerCaptionsTracklistRenderer.captionTracks"
-      completion:^(id j, NSError *e) {
+      visitor:nil completion:^(id j, NSError *e) {
             if (!j) { FTMain(^{ block(nil, e); }); return; }
             FTStream *s = [self streamWithJSON:j];
             if (s.hls) { FTMain(^{ block(s, nil); }); return; }

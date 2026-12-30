@@ -9,7 +9,7 @@ extern NSString *const FTUserAgentPlayer;
 @interface FTAPI : NSObject
 + (void)browse:(NSString *)browseId completion:(void (^)(FTPage *page, NSError *error))block;
 + (void)search:(NSString *)query completion:(void (^)(FTPage *page, NSError *error))block;
-+ (void)more:(NSString *)continuation search:(BOOL)search completion:(void (^)(FTPage *page, NSError *error))block;
++ (void)more:(NSString *)continuation visitor:(NSString *)visitor search:(BOOL)search completion:(void (^)(FTPage *page, NSError *error))block;
 + (void)suggest:(NSString *)query completion:(void (^)(NSArray *words))block;
 + (void)watchInfo:(NSString *)videoId completion:(void (^)(FTWatchInfo *info, NSError *error))block;
 // Comments or replies. `next` leads to those that follow.

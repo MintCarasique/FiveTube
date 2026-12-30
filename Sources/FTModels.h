@@ -22,10 +22,15 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 + (FTItem *)itemWithPlist:(NSDictionary *)plist;
 @end
 
+@class FTPage;
+
 @interface FTShelf : NSObject
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, strong) NSMutableArray *items;
 @property (nonatomic, copy) NSString *continuation;
+@property (nonatomic, copy) NSString *visitor;          // who YouTube took us for when it sent the shelf
+@property (nonatomic) BOOL loading, failed, expanded;   // its next part: on its way, did not come, came at least once
+- (NSUInteger)add:(FTPage *)next;                       // how many of its videos are new here
 @end
 
 @interface FTPage : NSObject
@@ -34,6 +39,7 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *subtitle;
 @property (nonatomic, copy) NSString *avatar;
+@property (nonatomic, copy) NSString *visitor;      // the same for the page
 + (FTPage *)pageWithJSON:(id)json;
 - (void)append:(FTPage *)next;
 @end

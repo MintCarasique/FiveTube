@@ -30,8 +30,17 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 + (CGFloat)heightForWidth:(CGFloat)width;
 @end
 
+// An empty place in the grid with the key "More". The whole place takes the touch.
+@interface FTPocket : UIControl
+@property (nonatomic, strong) FTShelf *shelf;
+- (void)update;                         // after the shelf began or finished loading
+@end
+
 @interface FTCardCell : UITableViewCell
+@property (nonatomic, readonly) FTPocket *pocket;       // the one shown now
 - (void)setItems:(NSArray *)items columns:(NSUInteger)columns horizontal:(BOOL)horizontal target:(id)target action:(SEL)action;
+// Call after setItems: the pocket takes the place behind the last card.
+- (void)showPocket:(FTShelf *)shelf target:(id)target action:(SEL)action;
 // Prepares rows (arrays of items) that are about to scroll in.
 + (void)expect:(NSArray *)rows size:(CGSize)size columns:(NSUInteger)columns horizontal:(BOOL)horizontal;
 @end

@@ -131,6 +131,18 @@ static NSString *FTJoin(NSArray *parts) {
 
 @implementation FTShelf
 - (id)init { if ((self = [super init])) _items = [[NSMutableArray alloc] init]; return self; }
+- (NSUInteger)add:(FTPage *)next {
+    NSMutableSet *known = [NSMutableSet set];
+    for (FTItem *i in _items) [known addObject:i.itemId];
+    NSUInteger before = [_items count];
+    for (FTShelf *s in next.shelves) for (FTItem *i in s.items) {
+        if ([known containsObject:i.itemId]) continue;
+        [known addObject:i.itemId];
+        [_items addObject:i];
+    }
+    self.continuation = next.continuation;
+    return [_items count] - before;
+}
 @end
 
 @interface FTPage () { FTShelf *_loose; NSMutableSet *_seen; }
@@ -196,6 +208,8 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
 + (FTPage *)pageWithJSON:(id)json {
     FTPage *p = [[FTPage alloc] init];
     [p walk:json shelf:nil depth:0];
+    p.visitor = FTGetString(json, @"responseContext.visitorData");
+    for (FTShelf *s in p.shelves) s.visitor = p.visitor;
     // Search answers with a single shelf that carries the continuation itself.
     if (!p.continuation && [p.shelves count] == 1) p.continuation = [[p.shelves objectAtIndex:0] continuation];
     id header = FTFind(json, @"channelHeaderRenderer");

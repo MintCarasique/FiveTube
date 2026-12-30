@@ -82,6 +82,74 @@ static void Clip(CGRect r, CGFloat radius) { [[UIBezierPath bezierPathWithRounde
     }) resizableImageWithCapInsets:UIEdgeInsetsMake(10, 10, 12, 10)]));
 }
 
++ (UIImage *)pressedCard:(CGRect)frame bare:(BOOL)bare {
+    CGRect box = CGRectMake(0, 0, frame.size.width, frame.size.height);
+    UIBezierPath *print = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(4, 3, box.size.width - 8, box.size.height - 8) cornerRadius:2];
+    return Draw(box.size, NO, ^(CGContextRef c) {
+        if (!bare) {
+            // The card no longer stands out, so fabric covers its shadow. The threads go on from the row's picture.
+            CGContextSaveGState(c);
+            CGContextSetPatternPhase(c, CGSizeMake(-frame.origin.x, -frame.origin.y));
+            [[self fabric] set];
+            UIRectFill(box);
+            CGContextRestoreGState(c);
+            [print fillWithBlendMode:kCGBlendModeClear alpha:1];
+        }
+        [print addClip];
+        [G(0, 0.14f) set];
+        UIRectFillUsingBlendMode(box, kCGBlendModeNormal);
+        UIBezierPath *around = [UIBezierPath bezierPathWithRect:CGRectInset(box, -20, -20)];
+        [around appendPath:print];
+        around.usesEvenOddFillRule = YES;
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 2), 5, [G(0, 0.6f) CGColor]);
+        [G(0, 1) set];
+        [around fill];
+    });
+}
+
++ (void)drawPocketIn:(CGRect)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    UIBezierPath *edge = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:4];
+    [G(1, 0.14f) set];
+    [[UIBezierPath bezierPathWithRoundedRect:CGRectOffset(r, 0, 1) cornerRadius:4] fill];
+    CGContextSaveGState(c);
+    [edge addClip];
+    [[self fabric] set];
+    UIRectFill(r);
+    [G(0, 0.17f) set];
+    UIRectFillUsingBlendMode(r, kCGBlendModeNormal);
+    UIBezierPath *around = [UIBezierPath bezierPathWithRect:CGRectInset(r, -20, -20)];
+    [around appendPath:edge];
+    around.usesEvenOddFillRule = YES;
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 2), 5, [G(0, 0.6f) CGColor]);
+    [G(0, 1) set];
+    [around fill];
+    CGContextRestoreGState(c);
+    UIBezierPath *seam = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(r, 7.75f, 7.75f) cornerRadius:3];
+    [seam setLineDash:(CGFloat[]){7, 4} count:2 phase:0];
+    seam.lineWidth = 1.5f;
+    [[UIColor colorWithRed:1 green:0.45f blue:0.38f alpha:0.8f] set];
+    [seam stroke];
+}
+
++ (UIImage *)gloss {
+    FT_ONCE((Draw(CGSizeMake(8, 64), NO, ^(CGContextRef c) {
+        Gradient(c, CGRectMake(0, 0, 8, 64), [NSArray arrayWithObjects:G(1, 0.2f), G(1, 0.03f), nil], NULL);
+    })));
+}
+
++ (UIImage *)groove:(BOOL)filled {
+    static UIImage *images[2];
+    if (!images[filled]) images[filled] = [Draw(CGSizeMake(9, 6), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(0, 0, 9, 5);
+        [G(1, 1) set];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectOffset(r, 0, 1) cornerRadius:2.5f] fill];
+        Clip(r, 2.5f);
+        Gradient(c, r, filled ? [NSArray arrayWithObjects:C(0xF7776C), C(0xD6291C), nil] : [NSArray arrayWithObjects:C(0xA3A097), C(0xCFCCC3), C(0xD6D3CA), nil], NULL);
+    }) resizableImageWithCapInsets:UIEdgeInsetsMake(0, 4, 0, 4)];
+    return images[filled];
+}
+
 + (UIImage *)paper {
     FT_ONCE(([Draw(CGSizeMake(30, 30), NO, ^(CGContextRef c) {
         CGContextSetShadowWithColor(c, CGSizeMake(0, 2), 5, [G(0, 0.6f) CGColor]);

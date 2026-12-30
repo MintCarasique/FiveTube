@@ -8,6 +8,10 @@
 + (UIColor *)fabric;
 + (UIColor *)print;               // white photo paper
 + (UIImage *)card;                // a sheet of it with a shadow
++ (UIImage *)pressedCard:(CGRect)frame bare:(BOOL)bare;     // lies over a card pushed into the fabric; bare keeps what is around it
++ (void)drawPocketIn:(CGRect)r;   // a place for a card sewn into the fabric
++ (UIImage *)gloss;               // on the upper half of a photo
++ (UIImage *)groove:(BOOL)filled; // how much has been watched, printed on the card: 5 high and a lit edge below
 + (UIImage *)paper;               // sheet for texts
 + (void)drawPrintAround:(CGRect)picture;    // a small square photo: 3 of white border and its shadow
 + (UIImage *)tape;                // a paper tape as high as you like, with 10 points of shadow on either side

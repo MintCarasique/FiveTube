@@ -170,7 +170,7 @@ Cool slate and silver carry warm white paper, with a single red as the only satu
 
 ### Primary
 
-- **Signal Red** (#FF4A3D): the lit accent on dark surfaces. Selected tab icon, watched progress on a picture, the live badge, a pressed bare icon in the player, and at 25% opacity the shade over a pressed card.
+- **Signal Red** (#FF4A3D): the lit accent on dark surfaces. Selected tab icon, the live badge and a pressed bare icon in the player.
 - **Oxide Red** (#B3170D): the accent as text on light surfaces. Used for the sign-in code.
 - **Key Red** (#C61E13): the darkest stop of the red glossy key, which marks an active state such as "Subscribed" or the chosen segment. The full gradient is under Components.
 - **Switch Red** (#D6291F): the on tint of system switches.
@@ -211,7 +211,7 @@ Only regular and bold are used. Hierarchy comes from weight, size and ink color.
 - **List** (regular, 17): search suggestions.
 - **Label** (bold, 14): keys, and card titles of up to two lines (36 high).
 - **Body** (regular, 14): video description and the line of views and date.
-- **Bar Key** (bold, 12): buttons in the navigation bar and picture badges. Segments use bold 13.
+- **Bar Key** (bold, 12): buttons in the navigation bar, and the length on a card. Segments use bold 13.
 - **Meta** (regular, 12): channel and views on a card, one line each.
 - **Subtitle** (bold, 19, or 26 in full screen): white on black at 70% opacity, at most 80% of the player's width.
 
@@ -225,8 +225,8 @@ The player shows its times at 13, the current one bold and the total regular, an
 
 The app is built for one screen, 1024×768 points, in both orientations. Four tabs hold the top level: Home, Explore, Subscriptions and Library, which joins history and saved videos. Each tab has its own navigation stack. Search and the account are not places but tools, so they sit in the navigation bar: the field in the right corner of every feed, the account key on the left of a tab's first page.
 
-- **Feed grid:** 3 columns in portrait and 4 in landscape (over 600 and over 900 points wide; 2 below that). Sides are 14 and the gap is 8. The card picture includes 4 points of shadow on each side, so the visible gap between prints is 16.
-- **Rows:** a section heading is 54 high. Card height follows from the 16:9 picture and is always even, so the fabric's threads line up from row to row. The home page ends each shelf with a full row.
+- **Feed grid:** 3 columns in portrait and 4 in landscape (over 600 and over 900 points wide; 2 below that). Sides are 14 and the gap is 8. The card picture includes 4 points of shadow on each side, so the visible gap between prints is 16, and it is 16 between rows too.
+- **Rows:** a section heading is 54 high. Card height follows from the 16:9 picture and is always even, so the fabric's threads line up from row to row. The home page ends each shelf with a full row, and a shelf that goes on keeps the last place of it for the pocket.
 - **Watch page, landscape:** video and details take 64% of the width, related videos the rest, scrolling separately.
 - **Watch page, portrait:** video across the full width, 220 points for the deck and the sheet of details below it, then related videos.
 - **Video:** 20 points from the edges, 16:9, inside the bezel.
@@ -299,10 +299,22 @@ A photo print with its caption, used for videos, channels and playlists.
 - **Vertical:** picture above, text below, in the feed grid.
 - **Horizontal:** picture on the left, text on the right, 96 high, for related videos.
 - **Border:** 6 of print around the picture, with a white highlight along the top edge.
-- **Badge:** 19 high, 6 from the picture's lower right corner. Black at 80% for the length, Signal Red for live.
-- **Progress:** a 4-point strip along the picture's lower edge, Signal Red on black at 60%.
-- **Pressed:** Signal Red at 25% over the whole print.
+- **Picture:** nothing covers it. A faint gloss lies on its upper half. An old video with black bars baked into its sides is printed in its own format, 4:3, with paper in place of the bars.
+- **Text:** the title hangs from the top. The channel and the line of views stand on the lower edge, so they are level in all cards of a row.
+- **Length:** bold 12 in Graphite Ink at the right end of the channel's line, where it leaves room for the date. When channel and date come in one long line, it moves to the free line below. Live is white on a Signal Red badge, 17 high.
+- **Progress:** a groove 5 high in the print, red as far as the video was watched. It lies under the picture in the grid and under the title in the horizontal card.
+- **Playlist:** a pile: two more prints show under the lower edge, 4 apart (2 in the horizontal card).
+- **Pressed:** the print is pushed into the fabric. Its shadow goes, 14% black lies over it and a shade falls from its top edge.
 - **Loading:** the print is there at once, with Empty Picture in place of the thumbnail.
+
+### Pocket
+
+The last place in a shelf that goes on: a place for a print, sewn into the fabric and slightly sunken, with the red stitched seam 7 inside its edge.
+
+- **Rest:** the steel key "More", 120 wide, in the middle. The whole pocket takes the touch.
+- **Loading:** the system's large white spinner in place of the key.
+- **Failed:** "Could not load" over the key "Try Again".
+- **After:** new cards begin where the pocket was, and it moves to the end. It goes when the shelf is complete.
 
 ### Avatars
 

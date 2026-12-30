@@ -78,6 +78,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     FTPage *_page;
     UITableView *_table;
     NSArray *_rows;                 // NSString for a heading, NSArray for a row of items
+    NSDictionary *_pockets;         // number of a row -> FTShelf whose next part can be loaded there
     NSUInteger _columns;
     NSInteger _lastRow;
     NSUInteger _request;            // answers to older requests are dropped
@@ -345,10 +346,11 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
             NSUInteger taken = 0;
             for (FTShelf *s in page.shelves) {
                 NSMutableArray *videos = [NSMutableArray array];
+                BOOL cut = [s.items count] > 12;
                 for (FTItem *i in s.items) if (i.kind == FTItemVideo && [videos count] < 12) [videos addObject:i];
                 if ([videos count] < 3 || taken >= 2) continue;
                 s.items = videos;
-                s.continuation = nil;
+                if (cut) s.continuation = nil;
                 [all.shelves addObject:s];
                 taken++;
             }
@@ -382,7 +384,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     [_moreSpinner startAnimating];
     NSUInteger request = _request;
     FTPage *page = _page;
-    [FTAPI more:page.continuation search:_search completion:^(FTPage *next, NSError *e) {
+    [FTAPI more:page.continuation visitor:page.visitor search:_search completion:^(FTPage *next, NSError *e) {
         if (request != self->_request) return;
         self->_loading = NO;
         [self->_moreSpinner stopAnimating];
@@ -399,6 +401,26 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     dispatch_async(dispatch_get_main_queue(), ^{
         if ([self->_rows count] && CGRectGetMaxY([self->_table rectForSection:0]) < self->_table.bounds.size.height) [self loadMore];
     });
+}
+
+- (void)pocketTapped:(FTPocket *)p {
+    if (p.shelf.loading || !p.shelf.continuation) return;
+    p.shelf.loading = YES;
+    [p update];
+    [self loadShelf:p.shelf tries:3];
+}
+
+// A part may hold nothing but Shorts, which are left out: then the next one is asked for at once.
+- (void)loadShelf:(FTShelf *)s tries:(int)tries {
+    FTPage *page = _page;
+    [FTAPI more:s.continuation visitor:s.visitor search:NO completion:^(FTPage *next, NSError *e) {
+        if (page != self->_page) return;
+        if (next && ![s add:next] && s.continuation && tries > 1) { [self loadShelf:s tries:tries - 1]; return; }
+        s.loading = NO;
+        s.failed = !next;
+        if (next) { s.expanded = YES; [self buildRows]; return; }
+        for (UITableViewCell *c in [self->_table visibleCells]) if ([c isKindOfClass:[FTCardCell class]]) [[(FTCardCell *)c pocket] update];
+    }];
 }
 
 - (void)tapMore { _moreRetry.hidden = YES; [self loadMore]; }
@@ -421,6 +443,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 - (void)buildRows {
     if (!_columns) return;
     NSMutableArray *rows = [NSMutableArray array];
+    NSMutableDictionary *pockets = [NSMutableDictionary dictionary];
     _hasLine = [self isChannel] && ([_page.subtitle length] || _page.avatar);
     if (_hasLine) [rows addObject:_page.subtitle ?: @""];
     NSArray *shelves = _page.shelves;
@@ -433,12 +456,18 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     for (FTShelf *s in shelves) {
         if ([s.title length]) [rows addObject:s.title];
         NSUInteger n = [s.items count];
+        // A lone shelf goes on by scrolling: its continuation is the one of the page.
+        BOOL pocket = !_search && s.continuation && ![s.continuation isEqualToString:_page.continuation];
+        // The pocket is the last place of a full row; what it leaves no room for waits until it is touched.
+        if (pocket) { if (n + 1 > _columns) n -= (n + 1) % _columns; }
         // The home page only samples its sections, so it ends them with a full row.
-        if (_kind == FTFeedHome && !s.continuation && n > _columns) n -= n % _columns;
+        else if (_kind == FTFeedHome && !s.expanded && n > _columns) n -= n % _columns;
         for (NSUInteger i = 0; i < n; i += _columns)
             [rows addObject:[s.items subarrayWithRange:NSMakeRange(i, MIN(_columns, n - i))]];
+        if (pocket && n) [pockets setObject:s forKey:[NSNumber numberWithUnsignedInteger:[rows count] - 1]];
     }
     _rows = rows;
+    _pockets = pockets;
     BOOL removable = [rows count] && [self isLocal] && _kind != FTFeedSubscriptions;
     UIView *footer = _page.continuation ? _more : removable ? _hint : nil;
     if (_table.tableFooterView != footer) _table.tableFooterView = footer;
@@ -468,6 +497,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     }
     FTCardCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[FTCardCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"c"];
     [c setItems:row columns:_columns horizontal:NO target:self action:@selector(cardTapped:)];
+    FTShelf *pocket = [_pockets objectForKey:[NSNumber numberWithInteger:ip.row]];
+    if (pocket) [c showPocket:pocket target:self action:@selector(pocketTapped:)];
     // Have the next two rows in the direction of the movement drawn before they are needed.
     NSInteger step = ip.row < _lastRow ? -1 : 1;
     _lastRow = ip.row;
