@@ -8,11 +8,15 @@
 #import "FTFeedVC.h"
 #import "FTPlayerView.h"
 #import "FTProxy.h"
+#import "FTQueue.h"
+#import "FTQueueView.h"
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
 #import <MediaPlayer/MediaPlayer.h>
 #import <QuartzCore/QuartzCore.h>
+
+typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
 
 @interface FTWatchVC () <FTPlayerViewDelegate, UITableViewDataSource, UITableViewDelegate> {
     FTItem *_item;
@@ -25,6 +29,9 @@
     NSInteger _caption;             // index in _stream.captions, -1 = off
     NSUInteger _request;
     BOOL _active, _full, _backgrounded;
+    BOOL _ready;                    // the player has its address, so it plays or is paused
+    int _misses;                    // videos of the queue that did not open, one after the other
+    UIBackgroundTaskIdentifier _task;   // the next video opens while the screen is off
     double _lastSaved;
 
     FTPlayerView *_player;
@@ -32,12 +39,13 @@
     UIScrollView *_details;
     UILabel *_title, *_meta, *_channel, *_text;
     FTDeck *_deck;
-    FTDeckKey *_subscribe, *_like, *_dislike, *_save;
+    FTDeckKey *_subscribe, *_like, *_dislike, *_save, *_enqueue;
     UITableView *_related;
     FTCommentsView *_comments;
-    UISegmentedControl *_lists;     // related videos or comments
+    FTQueueView *_queue;
+    UISegmentedControl *_lists;
     FTSeam *_seam;
-    BOOL _showsComments;
+    FTList _list;                   // the one that shows
     NSArray *_shown;                // the related videos in the list
     NSString *_measured;            // the text whose height is known
     CGFloat _measuredWidth, _measuredHeight;
@@ -54,11 +62,14 @@
         __weak FTWatchVC *weak = self;
         _actions.changed = ^{ [weak showInfo]; };
         _caption = -1;
+        _task = UIBackgroundTaskInvalid;
+        if ([[[FTQueue shared].waiting valueForKey:@"itemId"] indexOfObject:item.itemId] == 0) _list = FTListQueue;
         self.title = item.title;
         NSNotificationCenter *n = [NSNotificationCenter defaultCenter];
         [n addObserver:self selector:@selector(enteredBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
         [n addObserver:self selector:@selector(willEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
         [n addObserver:self selector:@selector(willTerminate) name:UIApplicationWillTerminateNotification object:nil];
+        [n addObserver:self selector:@selector(showQueueKeys) name:FTQueueChanged object:nil];
     }
     return self;
 }
@@ -89,8 +100,9 @@
     _like = [FTDeckKey icon:FTIconLike label:FTStr(@"Like") target:self action:@selector(tapLike)];
     _dislike = [FTDeckKey icon:FTIconDislike label:FTStr(@"Dislike") target:self action:@selector(tapDislike)];
     _save = [FTDeckKey icon:FTIconBookmark label:FTStr(@"Save") target:self action:@selector(tapSave)];
+    _enqueue = [FTDeckKey icon:FTIconEnqueue label:FTStr(@"Add to Queue") target:self action:@selector(tapEnqueue)];
     _deck = [[FTDeck alloc] initWithFrame:CGRectZero];
-    _deck.keys = [NSArray arrayWithObjects:_subscribe, _like, _dislike, _save, nil];
+    _deck.keys = [NSArray arrayWithObjects:_subscribe, _like, _dislike, _save, _enqueue, nil];
     [_deck.channel addTarget:self action:@selector(tapChannel) forControlEvents:UIControlEventTouchUpInside];
     for (UIView *v in [NSArray arrayWithObjects:_title, _meta, _channel, _text, nil]) [_details addSubview:v];
     _related.delegate = nil;
@@ -100,12 +112,17 @@
     _related.rowHeight = 96;
     _related.contentInset = UIEdgeInsetsMake(2, 0, 9, 0);
     _related.contentOffset = CGPointMake(0, -2);
+    [_related addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
     _comments = [[FTCommentsView alloc] initWithFrame:CGRectZero];
-    _lists = FTSegments([NSArray arrayWithObjects:FTStr(@"Related"), FTStr(@"Comments"), nil], self, @selector(listChanged));
-    _lists.selectedSegmentIndex = _showsComments ? 1 : 0;
+    _queue = [[FTQueueView alloc] initWithFrame:CGRectZero];
+    __weak FTWatchVC *weak = self;
+    _queue.choose = ^(FTItem *item) { [weak open:item]; };
+    _lists = FTSegments([NSArray arrayWithObjects:FTStr(@"Related"), FTStr(@"Queue"), FTStr(@"Comments"), nil], self, @selector(listChanged));
+    _lists.selectedSegmentIndex = _list;
     _seam = [[FTSeam alloc] initWithFrame:CGRectZero];
-    for (UIView *v in [NSArray arrayWithObjects:_details, _deck, _related, _comments, _seam, _lists, _player, nil]) [self.view addSubview:v];
+    for (UIView *v in [NSArray arrayWithObjects:_details, _deck, _related, _queue, _comments, _seam, _lists, _player, nil]) [self.view addSubview:v];
     [self showInfo];
+    [self showQueueKeys];
 }
 
 - (void)viewDidUnload {
@@ -115,6 +132,7 @@
     _related.dataSource = nil;
     _related = nil;
     _comments = nil;
+    _queue = nil;
 }
 
 // A page covered by another one, or by another tab, stops; coming back resumes at the same second.
@@ -132,6 +150,7 @@
     _active = NO;
     [self save];
     [self report];
+    [self endTask];
     _request++;
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [_player stop];
@@ -153,8 +172,8 @@
     _bezel.frame = CGRectMake(4, 8, w - 8, ph + 36);
     if (!_full) _player.frame = CGRectMake(20, 24, pw, ph);
     CGFloat y = CGRectGetMaxY(_bezel.frame);
-    // Upright there is little room, so for the comments only the deck stays; the title is in the bar.
-    BOOL alone = !wide && _showsComments;
+    // Upright there is little room, so for the queue and the comments only the deck stays; the title is in the bar.
+    BOOL alone = !wide && _list != FTListRelated;
     CGFloat deck = [FTDeck height], dh = alone ? deck + 12 : wide ? b.size.height - y - 4 : 220;
     _sheet.frame = CGRectMake(4, y - 2, w - 8, dh);
     _deck.frame = CGRectMake(10, y + 2, w - 20, deck);
@@ -163,15 +182,19 @@
     if (!alone) _details.frame = CGRectMake(12, y + 2 + deck, w - 24, dh - deck - 16);
     CGRect list = wide ? CGRectMake(w, 0, b.size.width - w, b.size.height) : CGRectMake(0, y + dh, w, b.size.height - y - dh);
     CGFloat top = wide ? 12 : 4;
-    _lists.frame = CGRectMake(list.origin.x + floorf((list.size.width - 340) / 2), list.origin.y + top, 340, 30);
+    _lists.frame = CGRectMake(list.origin.x + floorf((list.size.width - 352) / 2), list.origin.y + top, 352, 30);
     _seam.frame = CGRectMake(list.origin.x, list.origin.y + top + 38, list.size.width, 2);
     CGFloat head = top + 44;
-    _related.hidden = _seam.hidden = _showsComments;   // the comments have a slot in place of the seam
-    _comments.hidden = !_showsComments;
-    // Only the list that shows: resizing the other one costs as much, and it gets its place when it is chosen.
-    [_showsComments ? (UIView *)_comments : _related setFrame:CGRectMake(list.origin.x, list.origin.y + head, list.size.width, list.size.height - head)];
-    // iOS 5 does not lay out the contents of a view whose size has changed while it was hidden.
+    _seam.hidden = _list == FTListComments;             // the comments have a slot in its place
+    _related.hidden = _list != FTListRelated;
+    if (_queue.hidden != (_list != FTListQueue)) _queue.hidden = _list != FTListQueue;
+    _comments.hidden = _list != FTListComments;
+    // Only the list that shows: resizing the others costs as much, and they get their place when they are chosen.
+    UIView *lists[] = {_related, _queue, _comments};
+    [lists[_list] setFrame:CGRectMake(list.origin.x, list.origin.y + head, list.size.width, list.size.height - head)];
+    // iOS 5 does not always lay out the contents of a view that gets its size here.
     [_comments setNeedsLayout];
+    [_queue setNeedsLayout];
     [self layoutDetails];
 }
 
@@ -220,22 +243,23 @@
     _text.text = [d length] > 1500 ? [[d substringToIndex:1500] stringByAppendingString:@"…"] : d;
     [self layoutDetails];
     if (_shown != _info.related) { _shown = _info.related; [_related reloadData]; }
-    [_lists setTitle:_info.commentCount ? [NSString stringWithFormat:FTStr(@"Comments (%@)"), _info.commentCount] : FTStr(@"Comments") forSegmentAtIndex:1];
-    [_lists setWidth:_info.commentCount ? 140 : 170 forSegmentAtIndex:0];
-    [_lists setWidth:_info.commentCount ? 200 : 170 forSegmentAtIndex:1];
+    [_lists setTitle:_info.commentCount ? [NSString stringWithFormat:FTStr(@"Comments (%@)"), _info.commentCount] : FTStr(@"Comments") forSegmentAtIndex:2];
+    for (NSUInteger i = 0; i < 3; i++) [_lists setWidth:!_info.commentCount ? (i == 2 ? 118 : 117) : i == 2 ? 184 : 84 forSegmentAtIndex:i];
     [self showComments];
 }
 
 // They are loaded only when somebody wants to read them.
 - (void)showComments {
-    if (!_showsComments) return;
+    if (_list != FTListComments) return;
     [_comments open:_info.commentsToken message:_info.commentsToken ? nil : _info ? FTStr(@"This video has no comments.") : _infoError];
 }
 - (void)listChanged {
-    _showsComments = _lists.selectedSegmentIndex == 1;
+    _list = (FTList)_lists.selectedSegmentIndex;
     [_details setContentOffset:CGPointZero];
     [self showComments];
     [self.view setNeedsLayout];
+    [self followQueue];
+    if (_list == FTListQueue) { [self.view layoutIfNeeded]; [_queue showPlaying]; }
 }
 
 #pragma mark Loading
@@ -249,6 +273,7 @@
     _heights = nil;
     _caption = -1;
     _height = 0;
+    _lastSaved = 0;
     [_player waiting];
     _player.hasCaptions = _player.hasSounds = _player.hasQualities = NO;
     _player.live = NO;
@@ -266,13 +291,15 @@
 
 - (void)loadStreamAt:(double)position {
     NSUInteger request = _request;
+    _ready = NO;
     [_player waiting];
+    [self followQueue];
     _player.hasSounds = _player.hasQualities = NO;
     [FTAPI stream:_item.itemId preparing:^{
         if (request == self->_request) [self->_player waitingFor:FTStr(@"Preparing videos that need your account. This takes about half a minute and is repeated only when YouTube updates its player.")];
     } completion:^(FTStream *stream, NSError *e) {
         if (request != self->_request) return;
-        if (!stream) { [self->_player fail:[e localizedDescription]]; return; }
+        if (!stream) { [self failed:e]; return; }
         self->_stream = stream;
         self->_player.knownLength = stream.length;
         self->_player.live = stream.live;
@@ -281,7 +308,8 @@
         [self showInfo];
         void (^opened)(NSArray *, NSError *) = ^(NSArray *heights, NSError *e2) {
             if (request != self->_request) return;
-            if (!heights) { [self->_player fail:[e2 localizedDescription]]; return; }
+            if (!heights) { [self failed:e2]; return; }
+            self->_ready = YES;
             self->_heights = heights;
             self->_player.hasQualities = YES;
             self->_player.hasSounds = !stream.file && [[FTProxy shared].sounds count] > 1;
@@ -347,6 +375,8 @@
     if (e.subtype == UIEventSubtypeRemoteControlTogglePlayPause) [_player toggle];
     else if (e.subtype == UIEventSubtypeRemoteControlPlay) [_player play];
     else if (e.subtype == UIEventSubtypeRemoteControlPause) [_player pause];
+    else if (e.subtype == UIEventSubtypeRemoteControlNextTrack && _player.hasNext) [self playerDidTapNext:_player];
+    else if (e.subtype == UIEventSubtypeRemoteControlPreviousTrack && _player.hasPrevious) [self playerDidTapPrevious:_player];
 }
 
 - (void)enteredBackground {
@@ -354,7 +384,10 @@
     [self save];
     [[FTStore shared] flush];
     [self report];
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"background"]) [_player detachPicture:YES]; else [_player pause];
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"background"]) {
+        [_player detachPicture:YES];
+        if (_player.offered) [self goOn];
+    } else [_player pause];
 }
 - (void)willEnterForeground {
     [[FTProxy shared] ensureRunning];
@@ -362,6 +395,98 @@
     _backgrounded = NO;
 }
 - (void)willTerminate { [self save]; [[FTStore shared] flush]; }
+
+#pragma mark The queue
+
+- (void)showQueueKeys {
+    FTQueue *q = [FTQueue shared];
+    BOOL waits = [q waits:_item.itemId];
+    _enqueue.icon = waits ? FTIconQueued : FTIconEnqueue;
+    _enqueue.label = waits ? FTStr(@"Remove from Queue") : FTStr(@"Add to Queue");
+    _enqueue.on = waits;
+    _player.hasNext = [self following] != nil;
+    _player.hasPrevious = ([q.waiting count] || q.repeats || [self isQueued]) && [q previousBefore:_item.itemId];
+    // The one announced may have been moved or removed meanwhile.
+    if (_player.offered && ![_player.offered.itemId isEqual:[self following].itemId]) [_player offer:[self following]];
+}
+- (void)tapEnqueue {
+    FTQueue *q = [FTQueue shared];
+    if ([q waits:_item.itemId]) { [q remove:_item.itemId]; return; }
+    if (!_item.title) _item.title = _stream.title;
+    if (!_item.byline) _item.byline = _stream.author;
+    if (!_item.badge && _stream.length > 0) _item.badge = FTTimeString(_stream.length);
+    [q add:_item playing:nil];
+}
+- (void)held:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    UIView *v = [_related hitTest:[g locationInView:_related] withEvent:nil];
+    while (v && ![v isKindOfClass:[FTCard class]]) v = v.superview;
+    FTItem *item = [(FTCard *)v item];
+    if (item.kind == FTItemVideo) [FTQueueView askFrom:v item:item playing:_item removal:nil action:nil];
+}
+
+// The list shows the running clock, but only while somebody can see it.
+- (void)followQueue {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(followQueue) object:nil];
+    if (_list != FTListQueue || !_active) return;
+    if (!_full && !_backgrounded)
+        [_queue playing:_item.itemId position:_player.position length:_player.length paused:_ready && !_player.playing];
+    [self performSelector:@selector(followQueue) withObject:nil afterDelay:1];
+}
+
+// Another video takes the place of this one, also in full screen.
+- (void)open:(FTItem *)item {
+    if (!item) return;
+    [self save];
+    [self report];
+    [[FTQueue shared] play:item.itemId];
+    _item = item;
+    _actions.item = item;
+    _actions.info = nil;
+    [_related setContentOffset:CGPointMake(0, -2)];
+    [self start];
+    [self showQueueKeys];
+    [_player hideSoon];
+}
+- (void)playerDidTapNext:(FTPlayerView *)p { [self open:[[FTQueue shared] nextAfter:_item.itemId]]; }
+- (void)playerDidTapPrevious:(FTPlayerView *)p { [self open:[[FTQueue shared] previousBefore:_item.itemId]]; }
+
+// This page plays the video that is on in the queue, and not a detour.
+- (BOOL)isQueued {
+    FTQueue *q = [FTQueue shared];
+    return q.now >= 0 && [[[q.items objectAtIndex:(NSUInteger)q.now] itemId] isEqual:_item.itemId];
+}
+- (FTItem *)following {
+    FTQueue *q = [FTQueue shared];
+    return [q.waiting count] || q.repeats ? [q nextAfter:_item.itemId] : nil;
+}
+- (void)goOn {
+    FTItem *next = [self following];
+    if (!next) { [self endTask]; return; }
+    if (!_backgrounded) { [_player offer:next]; return; }
+    // Without sound iOS stops the app within seconds, so with the screen off there is nothing to wait for.
+    [self beginTask];
+    [self open:next];
+}
+- (void)beginTask {
+    if (_task != UIBackgroundTaskInvalid) return;
+    __weak FTWatchVC *weak = self;
+    _task = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{ [weak endTask]; }];
+}
+- (void)endTask {
+    if (_task == UIBackgroundTaskInvalid) return;
+    UIBackgroundTaskIdentifier task = _task;
+    _task = UIBackgroundTaskInvalid;
+    [[UIApplication sharedApplication] endBackgroundTask:task];
+}
+- (void)playerDidStart:(FTPlayerView *)p { _misses = 0; [self endTask]; }
+
+// A video that YouTube refuses must not stop the queue. A lost connection would skip all of it.
+- (void)failed:(NSError *)e {
+    _ready = YES;
+    [_player fail:[e localizedDescription]];
+    if ([self isQueued] && [e.domain isEqualToString:@"FiveTube"] && e.code == FTErrorNoVideo && ++_misses <= 3) [self goOn]; else [self endTask];
+}
 
 #pragma mark Navigation
 
@@ -402,7 +527,12 @@
     if (_full) [[UIApplication sharedApplication] setStatusBarHidden:!shown withAnimation:UIStatusBarAnimationFade];
 }
 - (void)playerDidTapRetry:(FTPlayerView *)p { [self loadStreamAt:MAX(_player.position, [[FTStore shared] positionFor:_item.itemId])]; }
-- (void)playerDidFinish:(FTPlayerView *)p { [self save]; [self report]; }
+- (void)playerDidFinish:(FTPlayerView *)p {
+    [self save];
+    [self report];
+    [[FTQueue shared] finished:_item.itemId];
+    [self goOn];
+}
 
 - (void)playerDidTapQuality:(FTPlayerView *)p {
     if (![_heights count]) return;

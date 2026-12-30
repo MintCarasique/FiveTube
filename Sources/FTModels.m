@@ -55,7 +55,11 @@ static NSString *FTJoin(NSArray *parts) {
     i.itemId = FTGetString(t, @"onSelectCommand.watchEndpoint.videoId") ?: FTGetString(t, @"contentId");
     if (FTGet(t, @"onSelectCommand.reelWatchEndpoint")) i.isShort = YES;
     i.startAt = [FTGetString(t, @"onSelectCommand.watchEndpoint.startTimeSeconds") doubleValue];
-    if (i.kind != FTItemVideo) i.itemId = FTGetString(t, @"onSelectCommand.browseEndpoint.browseId") ?: i.itemId;
+    if (i.kind != FTItemVideo) {
+        // A channel page comes without the commands, and the id of a playlist alone is not one to browse.
+        NSString *page = FTGetString(t, @"onSelectCommand.browseEndpoint.browseId"), *bare = FTGetString(t, @"contentId");
+        i.itemId = page ?: i.kind == FTItemPlaylist && bare && ![bare hasPrefix:@"VL"] ? [@"VL" stringByAppendingString:bare] : i.itemId;
+    }
 
     id md = FTGet(t, @"metadata.tileMetadataRenderer");
     if (!md) {

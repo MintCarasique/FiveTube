@@ -25,6 +25,10 @@ static const CGFloat kHeight = 66, kShade = 4, kKey = 44, kBorder = 3, kGap = 2;
     [b update];
     return b;
 }
+- (void)setIcon:(FTIcon)icon {
+    _icon = icon;
+    [self setImage:FTIconImage(icon, 24, [FTTheme text]) forState:UIControlStateNormal];
+}
 - (void)setLabel:(NSString *)label { _label = [label copy]; [self update]; }
 - (void)setNote:(NSString *)note { _note = [note copy]; [self update]; }
 - (void)setOn:(BOOL)on { _on = on; [self update]; }

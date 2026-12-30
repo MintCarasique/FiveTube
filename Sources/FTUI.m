@@ -46,6 +46,10 @@ void FTDrawIcon(FTIcon icon, CGRect b, UIColor *color) {
         case FTIconLike: [p appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(3, 10, 4, 10)]]; M(7, 11); L(12, 3); L(14, 5); L(13, 9); L(20, 9); L(18, 20); L(7, 20); break;
         case FTIconTV: [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3, 7, 18, 13) cornerRadius:2]]; M(8, 3); L(12, 7); L(16, 3); M(16, 10.5f); L(16, 16.5f); break;
         case FTIconComment: M(4, 5); L(20, 5); L(20, 16); L(11, 16); L(7, 20); L(7, 16); L(4, 16); [p closePath]; break;
+        case FTIconNext: M(5, 5); L(15, 12); L(5, 19); [p closePath]; [p fill]; UIRectFill(CGRectMake(16, 5, 3, 14)); return CGContextRestoreGState(c);
+        case FTIconPrevious: M(19, 5); L(9, 12); L(19, 19); [p closePath]; [p fill]; UIRectFill(CGRectMake(5, 5, 3, 14)); return CGContextRestoreGState(c);
+        case FTIconEnqueue: M(3, 5); L(21, 5); M(3, 11); L(13, 11); M(3, 17); L(9, 17); M(17, 12.5f); L(17, 21.5f); M(12.5f, 17); L(21.5f, 17); break;
+        case FTIconQueued: M(3, 5); L(21, 5); M(3, 11); L(13, 11); M(3, 17); L(9, 17); M(12.5f, 17); L(15.5f, 20.5f); L(21.5f, 12.5f); break;
         case FTIconExplore: ARC(12, 12, 9, 0, 2); [p stroke]; [p removeAllPoints]; M(16.5, 7.5); L(13.5, 13.5); L(7.5, 16.5); L(10.5, 10.5); [p closePath]; fill = YES; break;
     }
 #undef M
@@ -582,6 +586,29 @@ static const CGFloat kRowGap = 8;
 }
 @end
 
+@implementation FTThumb
+- (id)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        [_text removeFromSuperview];
+        _text = nil;
+        self.isAccessibilityElement = self.userInteractionEnabled = NO;
+    }
+    return self;
+}
+- (void)didMoveToWindow {
+    if (self.window && !_picture.image) { _made = CGSizeZero; [self setNeedsLayout]; }
+}
+- (void)layoutSubviews {
+    CGSize b = self.bounds.size;
+    if (!self.item || CGSizeEqualToSize(b, _made)) return;
+    _made = b;
+    _picture.frame = self.bounds;
+    FTMaker *pictures = [FTMaker pictures];
+    _pictureKey = [pictures keyFor:self.item size:b];
+    _picture.image = [pictures get:_pictureKey item:self.item size:b horizontal:NO card:self];
+}
+@end
+
 @implementation FTPocket {
     FTButton *_key;
     UILabel *_message;
@@ -839,7 +866,7 @@ static const CGRect kChannelPicture = {{23, 14}, {56, 56}};
 
 @interface FTMenu () <UIPopoverControllerDelegate, UIActionSheetDelegate> {
     UIPopoverController *_popover;
-    void (^_closed)(void), (^_action)(void);
+    void (^_closed)(void), (^_action)(NSInteger);
 }
 @end
 
@@ -886,13 +913,19 @@ static FTMenu *current;     // the system keeps neither the popover nor its dele
     [m->_popover presentPopoverFromRect:anchor.bounds inView:anchor permittedArrowDirections:UIPopoverArrowDirectionUp | UIPopoverArrowDirectionDown animated:YES];
 }
 + (void)confirmFrom:(UIView *)anchor title:(NSString *)title button:(NSString *)button action:(void (^)(void))block {
+    void (^action)(void) = [block copy];
+    [self askFrom:anchor title:title buttons:nil destructive:button choose:^(NSInteger i) { action(); }];
+}
++ (void)askFrom:(UIView *)anchor title:(NSString *)title buttons:(NSArray *)buttons destructive:(NSString *)destructive choose:(void (^)(NSInteger))block {
     if (!anchor.window) return;
     [current close];
     FTMenu *m = [[FTMenu alloc] init];
     m->_action = [block copy];
     current = m;
     // On the iPad the sheet appears in a popover, where a tap outside stands for "Cancel".
-    UIActionSheet *s = [[UIActionSheet alloc] initWithTitle:title delegate:m cancelButtonTitle:nil destructiveButtonTitle:button otherButtonTitles:nil];
+    UIActionSheet *s = [[UIActionSheet alloc] initWithTitle:title delegate:m cancelButtonTitle:nil destructiveButtonTitle:nil otherButtonTitles:nil];
+    for (NSString *b in buttons) [s addButtonWithTitle:b];
+    if (destructive) s.destructiveButtonIndex = [s addButtonWithTitle:destructive];
     [s showFromRect:anchor.bounds inView:anchor animated:YES];
 }
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
@@ -909,9 +942,9 @@ static FTMenu *current;     // the system keeps neither the popover nor its dele
 }
 - (void)popoverControllerDidDismissPopover:(UIPopoverController *)p { [self finished]; }
 - (void)actionSheet:(UIActionSheet *)sheet didDismissWithButtonIndex:(NSInteger)i {
-    void (^action)(void) = _action;
-    BOOL yes = i == sheet.destructiveButtonIndex;
+    void (^action)(NSInteger) = _action;
+    BOOL red = i == sheet.destructiveButtonIndex;
     [self finished];
-    if (yes && action) action();
+    if (i >= 0 && action) action(red ? -1 : i);
 }
 @end

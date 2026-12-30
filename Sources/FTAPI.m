@@ -189,7 +189,12 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     return s;
 }
 
-static NSError *FTNoStream(id j) { return FTError(FTGetString(j, @"playabilityStatus.reason") ?: FTStr(@"This video has no stream that plays on iOS 5.")); }
+static NSError *FTNoStream(id j) {
+    NSError *e = FTError(FTGetString(j, @"playabilityStatus.reason") ?: FTStr(@"This video has no stream that plays on iOS 5."));
+    // Signing in may help; anything else is about this video alone.
+    BOOL login = [FTGetString(j, @"playabilityStatus.status") isEqualToString:@"LOGIN_REQUIRED"];
+    return login ? e : [NSError errorWithDomain:e.domain code:FTErrorNoVideo userInfo:e.userInfo];
+}
 
 + (void)stream:(NSString *)videoId preparing:(dispatch_block_t)preparing completion:(void (^)(FTStream *, NSError *))block {
     [self visitor:^(NSString *visitor) {

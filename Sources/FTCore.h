@@ -18,6 +18,7 @@ id FTFind(id root, NSString *key);
 NSString *FTText(id node);
 NSString *FTEscape(NSString *s);
 NSString *FTTimeString(double seconds);
+double FTSeconds(NSString *time);           // the way back, 0 for anything else
 NSError *FTError(NSString *message);
 NSString *FTSupportPath(NSString *name);
 NSString *FTRandomHex(NSUInteger bytes);

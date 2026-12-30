@@ -2,6 +2,7 @@
 #import "FTCore.h"
 #import "FTFeedVC.h"
 #import "FTNet.h"
+#import "FTQueue.h"
 #import "FTShortsVC.h"
 #import "FTSkin.h"
 #import "FTStore.h"
@@ -57,6 +58,13 @@ static UIImage *FTBarImage(UIImage *i) {
     self.viewControllers = a;
     [self shortsChanged];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(shortsChanged) name:FTShortsChanged object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(queueChanged) name:FTQueueChanged object:nil];
+    [self queueChanged];
+}
+// How many videos were added since the queue was last looked at.
+- (void)queueChanged {
+    NSUInteger n = [FTQueue shared].unseen;
+    [[[self.viewControllers lastObject] tabBarItem] setBadgeValue:n ? [NSString stringWithFormat:@"%d", (int)n] : nil];
 }
 - (FTNav *)tab:(UIViewController *)page title:(NSString *)title icon:(FTIcon)icon {
     FTNav *n = [[FTNav alloc] initWithRootViewController:page];

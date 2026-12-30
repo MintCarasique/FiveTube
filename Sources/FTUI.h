@@ -3,7 +3,8 @@
 
 typedef enum {
     FTIconNone, FTIconPlay, FTIconPause, FTIconForward, FTIconRewind, FTIconExpand, FTIconShrink, FTIconGear, FTIconCaptions, FTIconSound,
-    FTIconHome, FTIconHeart, FTIconMusic, FTIconGame, FTIconNews, FTIconBall, FTIconBookmark, FTIconPerson, FTIconLike, FTIconDislike, FTIconExplore, FTIconRefresh, FTIconTV, FTIconComment
+    FTIconHome, FTIconHeart, FTIconMusic, FTIconGame, FTIconNews, FTIconBall, FTIconBookmark, FTIconPerson, FTIconLike, FTIconDislike, FTIconExplore, FTIconRefresh, FTIconTV, FTIconComment,
+    FTIconNext, FTIconPrevious, FTIconEnqueue, FTIconQueued
 } FTIcon;
 
 void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
@@ -28,6 +29,10 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 @property (nonatomic, strong) FTItem *item;
 @property (nonatomic) BOOL horizontal;  // picture on the left, text on the right
 + (CGFloat)heightForWidth:(CGFloat)width;
+@end
+
+// Only the picture of a video, for rows and bars that write their own texts. Touches go through it.
+@interface FTThumb : FTCard
 @end
 
 // An empty place in the grid with the key "More". The whole place takes the touch.
@@ -56,6 +61,8 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 @interface FTMenu : NSObject
 + (void)showFrom:(UIView *)anchor title:(NSString *)title options:(NSArray *)options selected:(NSInteger)selected
           choose:(void (^)(NSInteger index))block closed:(void (^)(void))closed;
+// Plain buttons by number; -1 is the red one below them.
++ (void)askFrom:(UIView *)anchor title:(NSString *)title buttons:(NSArray *)buttons destructive:(NSString *)destructive choose:(void (^)(NSInteger index))block;
 + (void)confirmFrom:(UIView *)anchor title:(NSString *)title button:(NSString *)button action:(void (^)(void))block;
 @end
 

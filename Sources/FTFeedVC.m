@@ -2,6 +2,8 @@
 #import "FTAPI.h"
 #import "FTAuth.h"
 #import "FTCore.h"
+#import "FTQueue.h"
+#import "FTQueueView.h"
 #import "FTSearch.h"
 #import "FTSkin.h"
 #import "FTStore.h"
@@ -69,7 +71,7 @@ UISegmentedControl *FTSegments(NSArray *titles, id target, SEL action) {
 
 #pragma mark Grid
 
-typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTFeedSaved } FTFeedKind;
+typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTFeedSaved, FTFeedQueue } FTFeedKind;
 
 @interface FTFeedVC () <UITableViewDataSource, UITableViewDelegate> {
 @public
@@ -128,7 +130,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 + (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:FTStr(@"Subscriptions")]; }
 + (FTFeedVC *)library {
     return [FTSectionsVC sections:[NSArray arrayWithObjects:[self make:FTFeedHistory browse:nil heading:FTStr(@"History")],
-                                   [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")], nil] heading:FTStr(@"Library")];
+                                   [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")], [self make:FTFeedQueue browse:nil heading:FTStr(@"Queue")], nil] heading:FTStr(@"Library")];
 }
 
 - (id)init {
@@ -136,6 +138,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         NSNotificationCenter *n = [NSNotificationCenter defaultCenter];
         [n addObserver:self selector:@selector(authChanged:) name:FTAuthChanged object:nil];
         [n addObserver:self selector:@selector(storeChanged) name:FTStoreChanged object:nil];
+        [n addObserver:self selector:@selector(queueChanged) name:FTQueueChanged object:nil];
         [n addObserver:self selector:@selector(shortsChanged) name:FTShortsChanged object:nil];
     }
     return self;
@@ -156,7 +159,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 
 // Kept on the iPad: always up to date, nothing to refresh.
-- (BOOL)isLocal { return _kind == FTFeedSaved || (![FTAuth shared].signedIn && (_kind == FTFeedHistory || _kind == FTFeedSubscriptions)); }
+- (BOOL)isLocal { return _kind == FTFeedSaved || _kind == FTFeedQueue || (![FTAuth shared].signedIn && (_kind == FTFeedHistory || _kind == FTFeedSubscriptions)); }
 - (BOOL)canRefresh { return ![self isChannel] && ![self isLocal]; }
 - (BOOL)isChannel { return _kind == FTFeedRemote && [_browseId hasPrefix:@"UC"]; }
 
@@ -275,6 +278,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if ([self isLocal]) [self refreshWhenVisible];
     [self updateSubscribe];
 }
+- (void)queueChanged { if (_kind == FTFeedQueue) [self refreshWhenVisible]; }
 - (void)shortsChanged { if (![self isLocal]) [self refreshWhenVisible]; }
 - (void)refreshWhenVisible {
     if ([self isViewLoaded] && self.view.window) [self reload]; else _stale = YES;
@@ -305,6 +309,10 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     switch (_kind) {
         case FTFeedRemote: break;
         case FTFeedSaved: [self showLocal:[FTStore shared].saved empty:FTStr(@"Videos you save while watching will appear here.")]; return;
+        case FTFeedQueue:
+            [self showLocal:[FTQueue shared].waiting empty:FTStr(@"Touch and hold a video to add it to the queue.")];
+            [[FTQueue shared] performSelector:@selector(seen) withObject:nil afterDelay:0];
+            return;
         case FTFeedHistory:
             if (!signedIn) { [self showLocal:[FTStore shared].history empty:FTStr(@"You have not watched anything yet.")]; return; }
             browse = @"FEhistory"; break;
@@ -510,16 +518,28 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     return c;
 }
 
-- (void)cardTapped:(FTCard *)card { [self openItem:card.item]; }
+- (void)cardTapped:(FTCard *)card {
+    FTItem *item = card.item;
+    if (item.kind == FTItemVideo) {
+        // A playlist goes on by itself.
+        if (_kind == FTFeedRemote && [_browseId hasPrefix:@"VL"]) [[FTQueue shared] playList:_page title:self.heading from:item.itemId];
+        else if (_kind == FTFeedQueue) [[FTQueue shared] play:item.itemId];
+    }
+    [self openItem:item];
+}
 
 - (void)held:(UILongPressGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateBegan || ![self isLocal] || _kind == FTFeedSubscriptions) return;
+    if (g.state != UIGestureRecognizerStateBegan) return;
     UIView *v = [_table hitTest:[g locationInView:_table] withEvent:nil];
     while (v && ![v isKindOfClass:[FTCard class]]) v = v.superview;
     FTItem *item = [(FTCard *)v item];
-    if (!item) return;
+    if (item.kind != FTItemVideo) return;
+    if (_kind == FTFeedQueue) {
+        [FTMenu confirmFrom:v title:item.title button:FTStr(@"Remove from Queue") action:^{ [[FTQueue shared] remove:item.itemId]; }];
+        return;
+    }
     BOOL saved = _kind == FTFeedSaved;
-    [FTMenu confirmFrom:v title:item.title button:saved ? FTStr(@"Remove from Saved") : FTStr(@"Remove from History") action:^{
+    [FTQueueView askFrom:v item:item playing:nil removal:![self isLocal] ? nil : saved ? FTStr(@"Remove from Saved") : FTStr(@"Remove from History") action:^{
         if (!saved) [[FTStore shared] forget:item.itemId];
         else if ([[FTStore shared] isSaved:item.itemId]) [[FTStore shared] toggleSaved:item];
     }];

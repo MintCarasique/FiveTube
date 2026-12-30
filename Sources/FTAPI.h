@@ -17,6 +17,7 @@ extern NSString *const FTUserAgentPlayer;
 + (void)watchInfo:(NSString *)videoId related:(BOOL)related completion:(void (^)(FTWatchInfo *info, NSError *error))block;
 // Comments or replies. `next` leads to those that follow.
 + (void)comments:(NSString *)token completion:(void (^)(NSArray *comments, NSString *next, NSError *error))block;
+enum { FTErrorNoVideo = 2 };      // code of the error: this video does not play, others do
 // `preparing` is called when the answer will take about half a minute (see FTSolver).
 + (void)stream:(NSString *)videoId preparing:(dispatch_block_t)preparing completion:(void (^)(FTStream *stream, NSError *error))block;
 + (void)captions:(NSString *)url completion:(void (^)(NSArray *cues))block;   // {s, e, t}

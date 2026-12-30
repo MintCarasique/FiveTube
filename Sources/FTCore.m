@@ -97,6 +97,14 @@ NSString *FTTimeString(double seconds) {
     return [NSString stringWithFormat:@"%d:%02d", t / 60, t % 60];
 }
 
+double FTSeconds(NSString *time) {
+    if (![time length] || [time rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789:"] invertedSet]].length) return 0;
+    if ([time rangeOfString:@":"].location == NSNotFound) return 0;      // the number of videos in a playlist
+    double t = 0;
+    for (NSString *part in [time componentsSeparatedByString:@":"]) t = t * 60 + [part doubleValue];
+    return t;
+}
+
 NSError *FTError(NSString *message) {
     return [NSError errorWithDomain:@"FiveTube" code:1
                            userInfo:[NSDictionary dictionaryWithObject:message ?: FTStr(@"Unknown error") forKey:NSLocalizedDescriptionKey]];

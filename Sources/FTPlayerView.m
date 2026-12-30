@@ -5,6 +5,51 @@
 #import "FTUI.h"
 #import <AVFoundation/AVFoundation.h>
 
+// The next video of the queue, over the lower edge of the picture.
+@interface FTOffer : UIView {
+@public
+    FTThumb *_picture;
+    UILabel *_title, *_when;
+    UIView *_left;
+    FTButton *_cancel, *_watch;
+    int _seconds;
+}
+@end
+static const int kOfferTime = 10;
+@implementation FTOffer
+- (id)initWithFrame:(CGRect)f {
+    if (!(self = [super initWithFrame:f])) return nil;
+    UIImageView *panel = [[UIImageView alloc] initWithImage:[FTSkin deck:NO]];
+    panel.frame = CGRectMake(0, 0, f.size.width, panel.image.size.height);
+    panel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    _left = [[UIView alloc] initWithFrame:CGRectZero];
+    _left.backgroundColor = [FTTheme accent];
+    _picture = [[FTThumb alloc] initWithFrame:CGRectMake(10, 10, 85, 48)];
+    _title = FTLabel(15, YES, [FTTheme light]);
+    _when = FTLabel(12, NO, [UIColor colorWithRed:0.71f green:0.73f blue:0.76f alpha:1]);
+    for (UILabel *l in [NSArray arrayWithObjects:_title, _when, nil]) { l.shadowColor = [UIColor blackColor]; l.shadowOffset = CGSizeMake(0, -1); }
+    _cancel = [FTButton icon:FTIconNone label:FTStr(@"Cancel") target:nil action:NULL];
+    _watch = [FTButton icon:FTIconNone label:FTStr(@"Watch") target:nil action:NULL];
+    _cancel.filled = _watch.filled = YES;
+    for (UIView *v in [NSArray arrayWithObjects:panel, _left, _picture, _title, _when, _cancel, _watch, nil]) [self addSubview:v];
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width, a = MAX(96, [_cancel fittingWidth]), b = MAX(96, [_watch fittingWidth]);
+    _watch.frame = CGRectMake(w - 10 - b, 12, b, 44);
+    _cancel.frame = CGRectMake(w - 18 - b - a, 12, a, 44);
+    CGFloat t = _cancel.frame.origin.x - 12 - 107;
+    _title.frame = CGRectMake(107, 14, t, 20);
+    _when.frame = CGRectMake(107, 36, t, 16);
+    [self showTime];
+}
+- (void)showTime {
+    _when.text = _seconds > 0 ? [NSString stringWithFormat:FTStr(@"Next in %d s"), _seconds] : FTStr(@"Next");
+    _left.frame = CGRectMake(0, 0, floorf(self.bounds.size.width * _seconds / kOfferTime), 3);
+}
+@end
+
 static void *kStatus = &kStatus, *kBuffer = &kBuffer;
 
 @interface FTPlayerView () {
@@ -14,11 +59,13 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     id _timer;
     double _startAt, _lastTick;
     NSUInteger _seekToken;
+    FTOffer *_offer;
+    BOOL _detached;
     BOOL _wantsPlay, _dragging, _seeking, _started, _ended;
     UIView *_controls, *_bottom;
     UISlider *_slider;
     UILabel *_now, *_total, *_caption, *_error;
-    FTButton *_playButton, *_back10, *_forward10, *_full, *_quality, *_cc, *_sound, *_retry;
+    FTButton *_playButton, *_back10, *_forward10, *_next, *_previous, *_full, *_quality, *_cc, *_sound, *_retry;
     UIActivityIndicatorView *_spinner;
     NSUInteger _hideToken, _loadToken;
     NSUInteger _cueIndex;
@@ -50,6 +97,11 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _back10.accessibilityLabel = FTStr(@"Back 10 seconds");
     _forward10 = [FTButton icon:FTIconForward label:nil target:self action:@selector(skipForward)];
     _forward10.accessibilityLabel = FTStr(@"Forward 10 seconds");
+    _next = [FTButton icon:FTIconNext label:nil target:self action:@selector(tapNext)];
+    _next.accessibilityLabel = FTStr(@"Next video");
+    _previous = [FTButton icon:FTIconPrevious label:nil target:self action:@selector(tapPrevious)];
+    _previous.accessibilityLabel = FTStr(@"Previous video");
+    _next.hidden = _previous.hidden = YES;
     _bottom = [[UIView alloc] initWithFrame:CGRectZero];
     _bottom.backgroundColor = [UIColor colorWithPatternImage:[FTSkin glossBar]];
     _bottom.alpha = 0.9f;
@@ -73,7 +125,7 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _cc.accessibilityLabel = FTStr(@"Subtitles");
     _sound = [FTButton icon:FTIconSound label:nil target:self action:@selector(tapSound)];
     _sound.accessibilityLabel = FTStr(@"Sound");
-    for (UIView *v in [NSArray arrayWithObjects:_playButton, _back10, _forward10, _bottom, nil]) [_controls addSubview:v];
+    for (UIView *v in [NSArray arrayWithObjects:_playButton, _back10, _forward10, _next, _previous, _bottom, nil]) [_controls addSubview:v];
     for (UIView *v in [NSArray arrayWithObjects:_slider, _now, _total, _full, _quality, _cc, _sound, nil]) [_bottom addSubview:v];
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
@@ -106,6 +158,9 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _playButton.frame = CGRectMake(c.x - 36, c.y - 36, 72, 72);
     _back10.frame = CGRectMake(c.x - 150, c.y - 30, 60, 60);
     _forward10.frame = CGRectMake(c.x + 90, c.y - 30, 60, 60);
+    _previous.frame = CGRectMake(c.x - 236, c.y - 30, 60, 60);
+    _next.frame = CGRectMake(c.x + 176, c.y - 30, 60, 60);
+    _offer.frame = CGRectMake(0, b.size.height - 66, b.size.width, 66);
     CGFloat lines = _bare ? 160 : 80, side = _bare ? 24 : 40;
     _error.frame = CGRectMake(side, c.y - lines, b.size.width - 2 * side, lines);
     _retry.frame = CGRectMake(c.x - 70, c.y + 12, 140, 44);
@@ -212,7 +267,7 @@ static __weak id playingPage;
 #if TARGET_OS_SIMULATOR
     _player.muted = YES;   // test runs on the Mac stay silent
 #endif
-    [_layer setPlayer:_player];
+    if (!_detached) [_layer setPlayer:_player];
     __weak FTPlayerView *weak = self;
     _timer = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, _bare ? 8 : 4) queue:dispatch_get_main_queue() usingBlock:^(CMTime t) { [weak tick]; }];
     if (_wantsPlay) [_player play];
@@ -251,6 +306,7 @@ static __weak id playingPage;
 }
 
 - (void)stop {
+    [self dropOffer];
     _wantsPlay = NO;
     _hideToken++;
     [self dropItem];
@@ -289,6 +345,7 @@ static __weak id playingPage;
     _playButton.accessibilityLabel = playing ? FTStr(@"Pause") : FTStr(@"Play");
 }
 - (void)play {
+    [self dropOffer];
     _wantsPlay = YES;
     [_player play];
     [self showPlaying:YES];
@@ -375,6 +432,7 @@ static __weak id playingPage;
 }
 
 - (void)seek:(double)t {
+    [self dropOffer];
     if (!_item) return;
     double len = self.length;
     t = MAX(0, len > 0 ? MIN(t, len - 1) : t);
@@ -431,7 +489,49 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
 - (void)dragMoved { _now.text = FTTimeString(_slider.value * self.length); }
 - (void)dragEnded { _dragging = NO; [self seek:_slider.value * self.length]; [self hideSoon]; }
 
-- (void)detachPicture:(BOOL)detach { [_layer setPlayer:detach ? nil : _player]; }
+- (void)detachPicture:(BOOL)detach { _detached = detach; [_layer setPlayer:detach ? nil : _player]; }
+
+#pragma mark The queue
+
+- (void)showQueueKeys {
+    _next.hidden = _previous.hidden = _bare || !(_hasNext || _hasPrevious);
+    _next.enabled = _hasNext;
+    _previous.enabled = _hasPrevious;
+}
+- (void)setHasNext:(BOOL)h { _hasNext = h; [self showQueueKeys]; }
+- (void)setHasPrevious:(BOOL)h { _hasPrevious = h; [self showQueueKeys]; }
+- (void)tapNext { [self dropOffer]; [_delegate playerDidTapNext:self]; }
+- (void)tapPrevious { [self dropOffer]; [_delegate playerDidTapPrevious:self]; }
+
+- (FTItem *)offered { return _offer ? _offer->_picture.item : nil; }
+- (void)offer:(FTItem *)next {
+    [self dropOffer];
+    if (!next) return;
+    _offer = [[FTOffer alloc] initWithFrame:CGRectMake(0, self.bounds.size.height - 66, self.bounds.size.width, 66)];
+    _offer->_picture.item = next;
+    _offer->_title.text = next.title;
+    [_offer->_cancel addTarget:self action:@selector(dropOffer) forControlEvents:UIControlEventTouchUpInside];
+    [_offer->_watch addTarget:self action:@selector(tapNext) forControlEvents:UIControlEventTouchUpInside];
+    // Who listens to the screen needs more than ten seconds to find the keys.
+    BOOL patient = UIAccessibilityIsVoiceOverRunning();
+    _offer->_seconds = patient ? 0 : kOfferTime;
+    _bottom.hidden = YES;
+    [self addSubview:_offer];
+    if (patient) UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
+    else [self performSelector:@selector(countDown) withObject:nil afterDelay:1];
+}
+- (void)countDown {
+    if (--_offer->_seconds <= 0) { [self tapNext]; return; }
+    [_offer showTime];
+    [self performSelector:@selector(countDown) withObject:nil afterDelay:1];
+}
+- (void)dropOffer {
+    if (!_offer) return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(countDown) object:nil];
+    [_offer removeFromSuperview];
+    _offer = nil;
+    _bottom.hidden = _bare;
+}
 
 #pragma mark Subtitles
 
@@ -470,6 +570,7 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
 - (void)setBare:(BOOL)bare {
     _bare = bare;
     _bottom.hidden = _back10.hidden = _forward10.hidden = bare;
+    [self showQueueKeys];
     [self showControls:NO];
 }
 - (void)showControls:(BOOL)show {
