@@ -17,10 +17,12 @@ Texts are written in English in the code, inside `FTStr(@"…")`. The Russian on
 
 ### Releasing a version
 
-GitHub Actions builds every push to `main`. To publish the packages in Releases, raise `CFBundleShortVersionString` in `Resources/Info.plist`, commit, and push a tag with the same number:
+Raise `CFBundleShortVersionString` in `Resources/Info.plist`, describe the version in `CHANGELOG.md`, commit, and push a tag with the same number. GitHub Actions builds the packages and publishes them in Releases:
 
-    git tag v1.1
-    git push origin main v1.1
+    git tag v1.6
+    git push origin main v1.6
+
+Actions also builds pull requests. A push to `main` alone starts nothing; to try one, run the "Build" workflow by hand.
 
 ## How it works
 
@@ -29,6 +31,8 @@ GitHub Actions builds every push to `main`. To publish the packages in Releases,
 - `FTSolver`, `solver.c`, `Resources/solver.js`: addresses of age-restricted videos. YouTube gives them only to signed-in clients, and they open after the code of its own web player has recalculated two values. The app downloads that code from YouTube, keeps the few functions it needs and runs them in QuickJS (`Vendor/quickjs`).
 - `remux.c`: YouTube gives age-restricted videos as MP4 files with separate picture and sound, which iOS 5 cannot join. While they are downloaded they are repacked into HLS, without transcoding.
 - `FTPlayerView`, `FTWatchVC`: the player and the watch page.
+- `FTQueue`, `FTQueueView`: the queue and its list.
+- `FTPull`: pulling a page down to refresh it.
 - `FTSkin`, `FTUI`, `FTFeedVC`, `main`: textures, cards, pages, tabs. Bars, tabs, search, popovers and settings are standard UIKit elements, textured with the appearance API of iOS 5. The layout follows the iPad Human Interface Guidelines of 2010 and the iOS HIG of 2011.
 
 ## What has been checked
