@@ -37,7 +37,10 @@ def data(t):
             p = os.path.join(root, f)
             if rel == '.' and os.path.exists(os.path.join(icons, f)):
                 p = os.path.join(icons, f)
-            add(t, base + '/' + f, open(p, 'rb').read(), 0o755 if os.access(p, os.X_OK) else 0o644)
+            mode = 0o755 if os.access(p, os.X_OK) else 0o644
+            if rel == '.' and f == 'update':
+                mode = 0o4755           # runs as root: Updater/update.m
+            add(t, base + '/' + f, open(p, 'rb').read(), mode)
 
 
 control = f'''Package: app.fivetube

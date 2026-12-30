@@ -116,6 +116,7 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
     NSString *_sound;
     NSString *_file;                // set instead of the playlists
     int _height;                    // the quality asked for, 0 = any
+    NSMutableDictionary *_served;           // name -> data
 }
 @property double lap;
 @end
@@ -230,6 +231,10 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
         if (pl && pl->index) { [self convert:number of:pl type:type fd:fd]; return; }
         if (!url) { [self fail:404 fd:fd]; return; }
         [self pipe:url type:type range:range remux:NULL fd:fd];
+    } else if ([kind isEqualToString:@"given"] && [p count] == 4) {
+        NSData *d;
+        @synchronized(self) { d = [_served objectForKey:[p objectAtIndex:3]]; }
+        if (d) [self send:d type:[path hasSuffix:@".plist"] ? @"text/xml" : @"application/octet-stream" head:head fd:fd]; else [self fail:404 fd:fd];
     } else if ([kind hasPrefix:@"file-"]) {
         NSString *file;
         @synchronized(self) { file = _file; }
@@ -244,9 +249,20 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
 }
 
 - (void)sendPlaylist:(NSString *)text head:(BOOL)head fd:(int)fd {
-    NSData *d = [text dataUsingEncoding:NSUTF8StringEncoding];
-    if (FTWriteString(fd, [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: %lu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", (unsigned long)[d length]]) && !head)
+    [self send:[text dataUsingEncoding:NSUTF8StringEncoding] type:@"application/vnd.apple.mpegurl" head:head fd:fd];
+}
+- (void)send:(NSData *)d type:(NSString *)type head:(BOOL)head fd:(int)fd {
+    if (FTWriteString(fd, [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: %@\r\nContent-Length: %lu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", type, (unsigned long)[d length]]) && !head)
         FTWrite(fd, [d bytes], [d length]);
+}
+
+- (NSString *)serve:(NSData *)data as:(NSString *)name {
+    [self ensureRunning];
+    @synchronized(self) {
+        if (!_served) _served = [NSMutableDictionary dictionary];
+        [_served setObject:data forKey:name];
+        return [NSString stringWithFormat:@"http://127.0.0.1:%d/%@/given/%@", _port, _token, name];
+    }
 }
 
 - (void)convert:(int)number of:(FTPlaylist *)p type:(NSString *)type fd:(int)fd {

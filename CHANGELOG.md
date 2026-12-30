@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5
+
+### New
+
+- **Updates from within the app.** FiveTube looks for a new version once a day and installs it when you agree. "Check for Updates" and a switch for the daily check are in the settings.
+
+This version has to be installed by hand for the last time.
+
 ## 1.4
 
 ### New

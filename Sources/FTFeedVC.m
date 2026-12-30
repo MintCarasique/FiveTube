@@ -6,6 +6,7 @@
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
+#import "FTUpdate.h"
 #import "FTWatchVC.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -658,7 +659,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 // A grouped table, like the system's own Settings.
 @interface FTAccountVC () <UITableViewDataSource, UITableViewDelegate> {
     UITableView *_table;
-    UISwitch *_shorts, *_left, *_background;
+    UISwitch *_shorts, *_left, *_background, *_updates;
     NSString *_status, *_code, *_help;
     BOOL _waiting;
 }
@@ -683,6 +684,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if ((self = [super init])) {
         self.heading = FTStr(@"Account and Settings");
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:FTAuthChanged object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:FTUpdateChanged object:nil];
     }
     return self;
 }
@@ -711,6 +713,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _shorts = [self toggle:@selector(tapShorts)];
     _left = [self toggle:@selector(tapLeft)];
     _background = [self toggle:@selector(tapBackground)];
+    _updates = [self toggle:@selector(tapUpdates)];
     [self refresh];
 }
 - (void)refresh {
@@ -726,14 +729,15 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _shorts.on = [d boolForKey:@"showShorts"];
     _left.on = [d boolForKey:@"shortsLeft"];
     _background.on = [d boolForKey:@"background"];
+    _updates.on = [FTUpdate shared].automatic;
     [_table reloadData];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 3; }
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 0 ? (_code ? 3 : 2) : s == 1 ? (_shorts.on ? 4 : 3) : 1; }
-- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? FTStr(@"Account") : s == 1 ? FTStr(@"Playback") : FTStr(@"History"); }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 4; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 0 ? (_code ? 3 : 2) : s == 1 ? (_shorts.on ? 4 : 3) : s == 2 ? 1 : 3; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? FTStr(@"Account") : s == 1 ? FTStr(@"Playback") : s == 2 ? FTStr(@"History") : FTStr(@"App"); }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
-    return s == 0 ? _help : s == 1 ? FTStr(@"The first iPad plays video up to 720p.") : nil;
+    return s == 0 ? _help : s == 1 ? FTStr(@"The first iPad plays video up to 720p.") : s == 3 ? [FTUpdate shared].status : nil;
 }
 - (BOOL)isCode:(NSIndexPath *)ip { return ip.section == 0 && ip.row == 1 && _code; }
 - (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip { return [self isCode:ip] ? 84 : 44; }
@@ -770,6 +774,24 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
             c.accessoryView = ip.row == 1 ? _shorts : left ? _left : _background;
             c.accessoryView.accessibilityLabel = c.textLabel.text;
         }
+    } else if (ip.section == 3) {
+        FTUpdate *u = [FTUpdate shared];
+        if (ip.row == 0) {
+            c.textLabel.text = FTStr(@"Version");
+            c.detailTextLabel.text = u.installed;
+        } else if (ip.row == 1) {
+            c.textLabel.text = u.offered ? [NSString stringWithFormat:FTStr(@"Update to %@"), u.offered] : FTStr(@"Check for Updates");
+            c.selectionStyle = UITableViewCellSelectionStyleGray;
+            if (u.checking) {
+                UIActivityIndicatorView *w = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+                [w startAnimating];
+                c.accessoryView = w;
+            }
+        } else {
+            c.textLabel.text = FTStr(@"Check Every Day");
+            c.accessoryView = _updates;
+            _updates.accessibilityLabel = c.textLabel.text;
+        }
     } else {
         c.textLabel.text = FTStr(@"Clear History on This iPad");
         c.selectionStyle = UITableViewCellSelectionStyleGray;
@@ -783,6 +805,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     if (ip.section == 0 && ip.row == (_code ? 2 : 1)) [self tapAccount:c];
     else if (ip.section == 1 && ip.row == 0) [self tapQuality:c.detailTextLabel];
     else if (ip.section == 2) [FTMenu confirmFrom:c.textLabel title:FTStr(@"The watch and search history on this iPad will be deleted.") button:FTStr(@"Delete History") action:^{ [[FTStore shared] clearHistory]; }];
+    else if (ip.section == 3 && ip.row == 1) { if ([FTUpdate shared].offered) [[FTUpdate shared] offer]; else [[FTUpdate shared] check]; }
 }
 
 - (void)tapAccount:(UITableViewCell *)cell {
@@ -828,6 +851,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     [[NSNotificationCenter defaultCenter] postNotificationName:FTShortsChanged object:nil];
 }
 - (void)tapLeft { [self flip:@"shortsLeft" to:_left.on]; }
+- (void)tapUpdates { [FTUpdate shared].automatic = _updates.on; }
 - (void)tapBackground { [self flip:@"background" to:_background.on]; }
 - (void)tapQuality:(UIView *)anchor {
     int values[] = {0, 360, 480, 720};

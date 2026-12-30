@@ -375,6 +375,10 @@ Shorts have a set of their own: every video is a channel, numbered from 01 at ea
 - **Full screen:** the picture above a deck with the same keys. Only the key opens it. A touch on the picture pauses, here as on the television, and another one goes on.
 - **Failure:** the noise ends, the tube shows the reason and "Try Again", the plate says "No signal". The knob and the swipe go on working. A channel without a picture is tuned again after 12 seconds, and fails after 12 more.
 
+### Updates
+
+The system's own alert asks, with the version as its title, up to eight headings of the changelog as a list, and "Later" and "Update". A second alert shows the progress in the system's bar. The last group of the settings holds the version, "Check for Updates" and the switch for the daily check.
+
 ### Motion
 
 System transitions only: push, popover, status bar fade. The one custom animation is the splash, which starts to fade as soon as the first screen is ready and takes 0.4 seconds.

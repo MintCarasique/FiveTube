@@ -1,10 +1,12 @@
 #import "FTAuth.h"
 #import "FTCore.h"
 #import "FTFeedVC.h"
+#import "FTNet.h"
 #import "FTShortsVC.h"
 #import "FTSkin.h"
 #import "FTStore.h"
 #import "FTUI.h"
+#import "FTUpdate.h"
 
 #pragma mark Tabs
 
@@ -83,6 +85,7 @@ static UIImage *FTBarImage(UIImage *i) {
 @implementation FTAppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
     [NSURLCache setSharedURLCache:[[NSURLCache alloc] initWithMemoryCapacity:512 * 1024 diskCapacity:20 * 1024 * 1024 diskPath:@"FiveTube"]];
+    [FTNet setBusyBlock:^(BOOL busy) { app.networkActivityIndicatorVisible = busy; }];
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     self.window.backgroundColor = [UIColor blackColor];
     [FTTabs dress];
@@ -106,6 +109,11 @@ static UIImage *FTBarImage(UIImage *i) {
     [view addSubview:splash];
     [UIView animateWithDuration:0.4 delay:0 options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ splash.alpha = 0; } completion:^(BOOL finished) { [splash removeFromSuperview]; }];
+}
+- (void)applicationDidBecomeActive:(UIApplication *)app {
+    // Not among the first requests: the home page goes first.
+    [NSObject cancelPreviousPerformRequestsWithTarget:[FTUpdate shared] selector:@selector(checkDaily) object:nil];
+    [[FTUpdate shared] performSelector:@selector(checkDaily) withObject:nil afterDelay:8];
 }
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)app {
     [FTImages purge];

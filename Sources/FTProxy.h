@@ -26,4 +26,6 @@
 // 0 = not known yet, a live stream or a single file.
 @property (readonly) double lap;
 - (void)ensureRunning;
+// Gives out a file until the app ends. Returns its address.
+- (NSString *)serve:(NSData *)data as:(NSString *)name;
 @end

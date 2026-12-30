@@ -43,6 +43,8 @@ for f in Sources/*.m Sources/*.c; do
     clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${FLAGS[@]}" -IVendor/quickjs -Wunguarded-availability -Werror -ferror-limit=0 -c "$f" -o "build/obj/$(basename "${f%.*}").o" &
     JOBS+=($!)
 done
+clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${FLAGS[@]}" -Wunguarded-availability -Werror -c Updater/update.m -o build/stubs/update.o &
+JOBS+=($!)
 for f in Vendor/quickjs/*.c; do
     clang -target armv7-apple-ios5.0 -isysroot "$SDK" "${CFLAGS[@]}" -c "$f" -o "build/obj/$(basename "$f" .c).o" &
     JOBS+=($!)
@@ -75,10 +77,15 @@ for f in Foundation:890.1 CoreFoundation:690.1 UIKit:1700 CoreGraphics:600 Quart
     stub $f /System/Library/Frameworks/$f.framework/$f "_FTStub_$f" $v
     LIBS+=("build/stubs/$f.tbd")
 done
-ld -arch armv7 -platform_version ios 5.0 6.0 -e start -undefined dynamic_lookup -dead_strip -headerpad 0x200 \
-    build/obj/*.o "${LIBS[@]}" "$TOOLCHAIN"/usr/lib/clang/*/lib/darwin/libclang_rt.ios.a -o "$APP/FiveTube"
-python3 toolchain/thumb.py "$APP/FiveTube"
-strip -x "$APP/FiveTube"
+link() {        # result, objects and libraries
+    ld -arch armv7 -platform_version ios 5.0 6.0 -e start -undefined dynamic_lookup -dead_strip -headerpad 0x200 \
+        "${@:2}" "$TOOLCHAIN"/usr/lib/clang/*/lib/darwin/libclang_rt.ios.a -o "$1"
+    python3 toolchain/thumb.py "$1"
+    strip -x "$1"
+}
+link "$APP/FiveTube" build/obj/*.o "${LIBS[@]}"
+# Only the .deb needs it, see Updater/update.m.
+link build/update build/stubs/update.o build/obj/{start,FTRelease,FTNet}.o build/stubs/{System,objc,Foundation,CoreFoundation,Security}.tbd
 
 cp Resources/*.png Resources/*.js Resources/certs/*.cer "$APP/"; cp Vendor/quickjs/LICENSE "$APP/LICENSE-QuickJS.txt"
 texts
@@ -87,5 +94,7 @@ printf 'APPL????' > "$APP/PkgInfo"
 python3 toolchain/sign.py "$APP/FiveTube" app.fivetube toolchain/entitlements.plist "$APP/Info.plist"
 rm -f build/FiveTube.ipa
 (cd build && zip -qryX FiveTube.ipa Payload)
+python3 toolchain/sign.py build/update app.fivetube.update toolchain/update.plist "$APP/Info.plist"
+mv build/update "$APP/update"
 python3 toolchain/deb.py "$APP" build/FiveTube.deb "$VERSION" Resources/deb
 ls -la build/FiveTube.ipa build/FiveTube.deb

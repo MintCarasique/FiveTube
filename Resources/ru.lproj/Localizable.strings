@@ -107,3 +107,19 @@
 "No signal" = "Нет сигнала";
 "Tuning…" = "Настройка канала…";
 "YouTube did not send any more Shorts." = "YouTube больше не прислал Shorts.";
+
+/* Updates */
+"App" = "Приложение";
+"Version" = "Версия";
+"Check for Updates" = "Проверить обновления";
+"Check Every Day" = "Проверять каждый день";
+"Update to %@" = "Обновить до %@";
+"FiveTube %@ is available" = "Доступен FiveTube %@";
+"Later" = "Позже";
+"Update" = "Обновить";
+"Installing, about half a minute…" = "Установка, около полминуты…";
+"This is the latest version." = "У вас последняя версия.";
+"GitHub cannot be reached. Try again later." = "GitHub не отвечает. Попробуйте позже.";
+"FiveTube was not updated" = "FiveTube не обновлён";
+"The connection was lost. Try again later." = "Соединение прервалось. Попробуйте позже.";
+"The package could not be installed. You can install it by hand from the Releases page on GitHub." = "Не удалось установить пакет. Его можно поставить вручную со страницы Releases на GitHub.";

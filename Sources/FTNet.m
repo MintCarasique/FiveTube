@@ -1,6 +1,5 @@
 #import "FTNet.h"
 #import <Security/Security.h>
-#import <UIKit/UIKit.h>
 
 @interface FTNet () {
     NSURLRequest *_request;
@@ -8,6 +7,7 @@
     NSMutableData *_data;
     NSInteger _status;
     FTDataBlock _completion;
+    void (^_progress)(NSUInteger);
 }
 @end
 
@@ -47,6 +47,9 @@
     return anchors;
 }
 
+static BOOL onlyBundled;
++ (void)trustOnlyBundledRoots { onlyBundled = YES; }
+
 + (void)answerChallenge:(NSURLAuthenticationChallenge *)challenge {
     NSURLProtectionSpace *space = challenge.protectionSpace;
     if (![space.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust]) {
@@ -56,7 +59,7 @@
     SecTrustRef trust = space.serverTrust;
     SecTrustResultType result = kSecTrustResultInvalid;
     SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)[self anchors]);
-    SecTrustSetAnchorCertificatesOnly(trust, false);
+    SecTrustSetAnchorCertificatesOnly(trust, onlyBundled);
     OSStatus err = SecTrustEvaluate(trust, &result);
     if (err == errSecSuccess && (result == kSecTrustResultUnspecified || result == kSecTrustResultProceed)) {
         [challenge.sender useCredential:[NSURLCredential credentialForTrust:trust] forAuthenticationChallenge:challenge];
@@ -65,20 +68,25 @@
     }
 }
 
-// The wheel in the status bar turns while anything is loading.
+static void (^busyBlock)(BOOL);
++ (void)setBusyBlock:(void (^)(BOOL))block { busyBlock = [block copy]; }
+
 + (void)count:(NSInteger)change {
     dispatch_async(dispatch_get_main_queue(), ^{
         static NSInteger active;
         BOOL was = active > 0;
         active += change;
-        if (was != active > 0) [UIApplication sharedApplication].networkActivityIndicatorVisible = active > 0;
+        if (was != active > 0) { if (busyBlock) busyBlock(active > 0); }
     });
 }
 
-+ (void)send:(NSURLRequest *)request completion:(FTDataBlock)completion {
++ (void)send:(NSURLRequest *)request completion:(FTDataBlock)completion { [self send:request progress:nil completion:completion]; }
+
++ (void)send:(NSURLRequest *)request progress:(void (^)(NSUInteger))progress completion:(FTDataBlock)completion {
     FTNet *op = [[FTNet alloc] init];
     op->_request = request;
     op->_completion = [completion copy];
+    op->_progress = [progress copy];
     [self count:1];
     [op performSelector:@selector(start) onThread:[self thread] withObject:nil waitUntilDone:NO];
 }
@@ -95,6 +103,7 @@
     NSData *data = error ? nil : _data;
     NSInteger status = _status;
     _completion = nil;
+    _progress = nil;
     _connection = nil;
     _data = nil;
     [FTNet count:-1];
@@ -108,7 +117,10 @@
     _status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 200;
     [_data setLength:0];
 }
-- (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)data { [_data appendData:data]; }
+- (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)data {
+    [_data appendData:data];
+    if (_progress) _progress([_data length]);
+}
 - (void)connectionDidFinishLoading:(NSURLConnection *)c { [self finish:nil]; }
 - (void)connection:(NSURLConnection *)c didFailWithError:(NSError *)error { [self finish:error]; }
 @end
