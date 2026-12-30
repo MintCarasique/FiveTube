@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6
+
+### New
+
+- **A queue.** Touch and hold a video to add it, or use the key under the player. The list is beside the related videos and in the library, shows when each video will begin, and can be edited, shuffled and repeated.
+- **Playlists play through to the end.** The next video is announced ten seconds ahead, and videos that cannot be played are skipped.
+- **Pull a page down to refresh it.** A seam is stitched while you pull; let go when the arrow lights up.
+- **Search on the video page.**
+- **A tidier bar.** A gear opens the settings, "Refresh" is beside it, and titles stand in the center. The picture of your account is in the settings now.
+- "Refresh" in Explore and in the history of your account.
+
+### Fixed
+
+- Playlists opened from the page of a channel failed with error 400.
+
+FiveTube is now under the GPL-3.0 license.
+
 ## 1.5
 
 ### New

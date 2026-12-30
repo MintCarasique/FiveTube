@@ -46,6 +46,7 @@ Turn the knob or swipe to change the channel. There is noise until the picture c
 **Finding**
 
 - Home, topics to explore (music, gaming, news, sports), channels, and search with suggestions.
+- Pull a page down to refresh it: a seam is stitched while you pull.
 - History, saved videos and the queue in one library.
 
 **Account**
