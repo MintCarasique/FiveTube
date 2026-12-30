@@ -381,7 +381,11 @@ The system's own alert asks, with the version as its title, up to eight headings
 
 ### Motion
 
-System transitions only: push, popover, status bar fade. The one custom animation is the splash, which starts to fade as soon as the first screen is ready and takes 0.4 seconds.
+Between screens only the system's transitions: push, popover, status bar fade. Three things move by themselves:
+
+- **Splash:** starts to fade as soon as the first screen is ready and takes 0.4 seconds.
+- **Television:** the noise while a channel is loading, and the picture that comes through it in 0.3 seconds.
+- **Knob:** the pointer settles on its click in 0.12 seconds.
 
 ## Do's and Don'ts
 
