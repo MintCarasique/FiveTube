@@ -276,6 +276,27 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
 }
 @end
 
+@implementation FTChapter
+// The same place also holds the curve of the moments watched most.
++ (NSArray *)chaptersWithJSON:(id)json {
+    id updates = FTGet(json, @"frameworkUpdates.entityBatchUpdate.mutations");
+    if (![updates isKindOfClass:[NSArray class]]) return nil;
+    for (id u in updates) {
+        id list = FTGet(u, @"payload.macroMarkersListEntity.markersList"), marks = FTGet(list, @"markers");
+        if (![FTGetString(list, @"markerType") isEqualToString:@"MARKER_TYPE_CHAPTERS"] || ![marks isKindOfClass:[NSArray class]]) continue;
+        NSMutableArray *out = [NSMutableArray array];
+        for (id m in marks) {
+            FTChapter *c = [[FTChapter alloc] init];
+            c.start = [FTGetString(m, @"startMillis") doubleValue] / 1000;
+            c.title = FTText(FTGet(m, @"title"));
+            if (c.title && (![out count] || c.start > [(FTChapter *)[out lastObject] start])) [out addObject:c];
+        }
+        return [out count] > 1 ? out : nil;
+    }
+    return nil;
+}
+@end
+
 @implementation FTWatchInfo
 + (FTWatchInfo *)infoWithJSON:(id)json {
     FTWatchInfo *w = [[FTWatchInfo alloc] init];
@@ -305,6 +326,7 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
         [related addObject:i];
     }
     w.related = related;
+    w.chapters = [FTChapter chaptersWithJSON:json];
 
     id panels = FTGet(json, @"engagementPanels");
     if ([panels isKindOfClass:[NSArray class]]) for (id p in panels) {

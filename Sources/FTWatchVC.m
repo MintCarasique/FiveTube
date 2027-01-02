@@ -278,6 +278,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
     NSString *videoId = _item.itemId;
     _stream = nil;
     _info = nil;
+    _player.chapters = nil;
     _infoError = nil;
     _heights = nil;
     _caption = -1;
@@ -292,6 +293,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
     [FTAPI watchInfo:videoId related:YES completion:^(FTWatchInfo *info, NSError *e) {
         if (request != self->_request) return;
         self->_info = info;
+        self->_player.chapters = info.chapters;
         self->_infoError = info ? nil : [e localizedDescription];
         [self showInfo];
     }];

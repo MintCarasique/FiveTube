@@ -29,6 +29,7 @@
 @property (nonatomic) BOOL hasQualities;           // the list of qualities is known
 @property (nonatomic) BOOL hasNext, hasPrevious;    // keys for the queue; both are shown when there is either
 @property (nonatomic, readonly) FTItem *offered;    // see offer:
+@property (nonatomic, strong) NSArray *chapters;   // FTChapter: marks beside the slider, and their names while it is dragged
 @property (nonatomic, strong) NSArray *cues;       // subtitles, nil when off
 @property (nonatomic, readonly) BOOL playing;
 @property (nonatomic, readonly) UIView *qualityButton, *captionsButton, *soundButton;

@@ -39,6 +39,7 @@ Turn the knob or swipe to change the channel. There is noise until the picture c
 - Video up to 720p, with a choice of quality, subtitles, full screen and dubbed sound where YouTube has it.
 - Goes on where you stopped, also on another device when you use an account.
 - A queue: touch and hold a video to add it. The list shows when each video will begin, and can be edited, shuffled and repeated.
+- Chapters beside the slider, and a glass ruler for exact seeking.
 - Playlists play through to the end. The next video is announced ten seconds ahead.
 - Related videos, and comments with replies.
 - Sound with the screen off, if you want it.

@@ -2,6 +2,7 @@
 #import "FTCore.h"
 #import "FTProxy.h"
 #import "FTSkin.h"
+#import "FTTimeSlider.h"
 #import "FTUI.h"
 #import <AVFoundation/AVFoundation.h>
 
@@ -63,7 +64,8 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     BOOL _detached;
     BOOL _wantsPlay, _dragging, _seeking, _started, _ended;
     UIView *_controls, *_bottom;
-    UISlider *_slider;
+    FTTimeSlider *_slider;
+    UILabel *_chapter;              // the name of the one under the knob, and the time above the ruler
     UILabel *_now, *_total, *_caption, *_error;
     FTButton *_playButton, *_back10, *_forward10, *_next, *_previous, *_full, *_quality, *_cc, *_sound, *_retry;
     UIActivityIndicatorView *_spinner;
@@ -105,10 +107,8 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _bottom = [[UIView alloc] initWithFrame:CGRectZero];
     _bottom.backgroundColor = [UIColor colorWithPatternImage:[FTSkin glossBar]];
     _bottom.alpha = 0.9f;
-    _slider = [[UISlider alloc] initWithFrame:CGRectZero];
-    [_slider setMinimumTrackImage:[FTSkin track:YES] forState:UIControlStateNormal];
-    [_slider setMaximumTrackImage:[FTSkin track:NO] forState:UIControlStateNormal];
-    [_slider setThumbImage:[FTSkin knob] forState:UIControlStateNormal];
+    _slider = [[FTTimeSlider alloc] initWithFrame:CGRectZero];
+    _slider.stage = _controls;
     _slider.accessibilityLabel = FTStr(@"Playback position");
     [_slider addTarget:self action:@selector(dragBegan) forControlEvents:UIControlEventTouchDown];
     [_slider addTarget:self action:@selector(dragMoved) forControlEvents:UIControlEventValueChanged];
@@ -126,6 +126,12 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _sound = [FTButton icon:FTIconSound label:nil target:self action:@selector(tapSound)];
     _sound.accessibilityLabel = FTStr(@"Sound");
     for (UIView *v in [NSArray arrayWithObjects:_playButton, _back10, _forward10, _next, _previous, _bottom, nil]) [_controls addSubview:v];
+    _chapter = FTLabel(15, YES, [UIColor whiteColor]);
+    _chapter.textAlignment = FTAlignCenter;
+    _chapter.backgroundColor = [UIColor colorWithWhite:0 alpha:0.8f];
+    _chapter.layer.cornerRadius = 5;
+    _chapter.hidden = YES;
+    [_controls addSubview:_chapter];
     for (UIView *v in [NSArray arrayWithObjects:_slider, _now, _total, _full, _quality, _cc, _sound, nil]) [_bottom addSubview:v];
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
@@ -176,6 +182,9 @@ static void *kStatus = &kStatus, *kBuffer = &kBuffer;
     _slider.frame = CGRectMake(72, 2, MAX(10, right - 64 - 76), 44);
     [self layoutCaption];
 }
+
+- (void)setChapters:(NSArray *)chapters { _slider.chapters = chapters; _chapter.hidden = YES; }
+- (NSArray *)chapters { return _slider.chapters; }
 
 - (void)layoutCaption {
     CGFloat max = self.bounds.size.width * 0.8f;
@@ -431,7 +440,9 @@ static __weak id playingPage;
     [_delegate playerDidFinish:self];
 }
 
-- (void)seek:(double)t {
+- (void)seek:(double)t { [self seek:t exactly:NO]; }
+// Otherwise the player begins at the nearest place that is easy for it, and that can be seconds away.
+- (void)seek:(double)t exactly:(BOOL)exactly {
     [self dropOffer];
     if (!_item) return;
     double len = self.length;
@@ -443,7 +454,8 @@ static __weak id playingPage;
     NSUInteger token = ++_seekToken;
     AVPlayerItem *item = _item;
     __weak FTPlayerView *weak = self;
-    [_item seekToTime:CMTimeMakeWithSeconds(t, 600) completionHandler:^(BOOL finished) {
+    CMTime slack = exactly ? kCMTimeZero : kCMTimePositiveInfinity;
+    [_item seekToTime:CMTimeMakeWithSeconds(t, 600) toleranceBefore:slack toleranceAfter:slack completionHandler:^(BOOL finished) {
         dispatch_async(dispatch_get_main_queue(), ^{
             FTPlayerView *me = weak;
             if (!me || me->_item != item || token != me->_seekToken) return;   // a newer seek is on its way
@@ -475,6 +487,7 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
     _lastTick = now;
     if (_cues) [self showCueAt:now];
     if (_controls.hidden) return;
+    _slider.length = _live ? 0 : len;
     if (!_dragging && !_seeking) {
         if (_ended && len > 0) now = len;       // YouTube rounds the length, so the clock would stop a second short of it
         _slider.value = len > 0 ? (float)(now / len) : 0;
@@ -486,8 +499,19 @@ static void FTSetText(UILabel *l, NSString *text) { if (![l.text isEqualToString
 - (void)skipBack { [self seek:self.position - 10]; [self hideSoon]; }
 - (void)skipForward { [self seek:self.position + 10]; [self hideSoon]; }
 - (void)dragBegan { _dragging = YES; _hideToken++; }
-- (void)dragMoved { _now.text = FTTimeString(_slider.value * self.length); }
-- (void)dragEnded { _dragging = NO; [self seek:_slider.value * self.length]; [self hideSoon]; }
+- (void)dragMoved {
+    NSString *time = FTTimeString(_slider.time), *name = _slider.chapter.title;
+    FTSetText(_now, time);
+    BOOL ruler = _slider.magnified;
+    _chapter.hidden = !name && !ruler;
+    if (_chapter.hidden) return;
+    FTSetText(_chapter, !ruler ? name : name ? [NSString stringWithFormat:@"%@  ·  %@", time, name] : time);
+    CGSize b = self.bounds.size;
+    CGFloat w = MIN(ceilf([_chapter.text sizeWithFont:_chapter.font].width) + 20, MIN(460, b.width - 16));
+    CGFloat x = _slider.frame.origin.x + _slider.place - w / 2;
+    _chapter.frame = CGRectMake(roundf(MAX(8, MIN(x, b.width - 8 - w))), b.height - 49 - 36 - (ruler ? [FTTimeSlider rulerHeight] - 2 : 0), w, 28);
+}
+- (void)dragEnded { _dragging = NO; _chapter.hidden = YES; [self seek:_slider.time exactly:YES]; [self hideSoon]; }
 
 - (void)detachPicture:(BOOL)detach { _detached = detach; [_layer setPlayer:detach ? nil : _player]; }
 

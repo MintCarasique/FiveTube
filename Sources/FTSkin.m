@@ -620,6 +620,92 @@ static void Disc(CGContextRef c, CGPoint p, CGFloat r, NSArray *colors, UIColor 
         CGContextRestoreGState(c);
     })));
 }
+
++ (void)drawMarkAt:(CGPoint)p size:(CGSize)size {
+    CGRect r = CGRectMake(p.x - size.width / 2, p.y - size.height / 2, size.width, size.height);
+    [G(0, 0.8f) set];
+    UIRectFillUsingBlendMode(CGRectInset(r, -1, -1), kCGBlendModeNormal);
+    [G(0.86f, 1) set];
+    UIRectFill(r);
+}
+
+// Twice as thick as the track of the slider.
++ (UIImage *)rulerGroove:(BOOL)filled {
+    static UIImage *images[2];
+    if (!images[filled]) images[filled] = [Draw(CGSizeMake(20, 18), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(0, 0, 20, 18);
+        CGContextSaveGState(c);
+        Clip(r, 9);
+        Gradient(c, r, filled ? [NSArray arrayWithObjects:C(0x8E1008), C(0xE23B30), C(0xF9948B), nil] : [NSArray arrayWithObjects:C(0x14161A), C(0x4A4F57), C(0x7B818B), nil], NULL);
+        CGContextRestoreGState(c);
+        [G(0, 0.7f) set];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectInset(r, 0.5f, 0.5f) cornerRadius:8.5f] stroke];
+    }) resizableImageWithCapInsets:UIEdgeInsetsMake(0, 9, 0, 9)];
+    return images[filled];
+}
+
++ (void)drawFlagAt:(CGPoint)p height:(CGFloat)height lit:(BOOL)lit {
+    UIColor *color = lit ? C(0xFF4A3D) : G(0.9f, 1);
+    [G(0, 0.7f) set];
+    UIRectFillUsingBlendMode(CGRectMake(p.x - 2, p.y + 12, 4, height - 12), kCGBlendModeNormal);
+    [color set];
+    UIRectFill(CGRectMake(p.x - 1, p.y + 10, 2, height - 11));
+    UIBezierPath *head = [UIBezierPath bezierPath];
+    [head moveToPoint:CGPointMake(p.x - 6, p.y)];
+    [head addLineToPoint:CGPointMake(p.x + 6, p.y)];
+    [head addLineToPoint:CGPointMake(p.x + 6, p.y + 8)];
+    [head addLineToPoint:CGPointMake(p.x, p.y + 14)];
+    [head addLineToPoint:CGPointMake(p.x - 6, p.y + 8)];
+    [head closePath];
+    [head fill];
+    [G(0, 0.7f) set];
+    [head stroke];
+}
+
++ (UIImage *)rulerFloor {
+    FT_ONCE((Draw(CGSizeMake(8, 76), YES, ^(CGContextRef c) {
+        Gradient(c, CGRectMake(0, 0, 8, 76), [NSArray arrayWithObjects:C(0x3B4149), C(0x1D2025), C(0x0E1013), nil], NULL);
+    })));
+}
+
++ (UIImage *)rulerGlass {
+    FT_ONCE([Draw(CGSizeMake(64, 108), NO, ^(CGContextRef c) {
+        CGRect r = CGRectMake(12, 12, 40, 84), hole = CGRectInset(r, 4, 4);
+        UIBezierPath *outer = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:12], *inner = [UIBezierPath bezierPathWithRoundedRect:hole cornerRadius:8];
+        CGContextSaveGState(c);
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 3), 8, [G(0, 0.8f) CGColor]);
+        [C(0xC8CDD4) set];
+        [outer fill];
+        CGContextRestoreGState(c);
+        CGContextSaveGState(c);
+        [outer addClip];
+        Gradient(c, r, [NSArray arrayWithObjects:C(0xFDFDFE), C(0xB4BAC3), nil], NULL);
+        CGContextRestoreGState(c);
+        CGContextSaveGState(c);
+        [inner addClip];
+        CGContextClearRect(c, hole);
+        [G(1, 0.1f) set];
+        UIRectFillUsingBlendMode(CGRectMake(hole.origin.x, hole.origin.y, hole.size.width, 31), kCGBlendModeNormal);
+        CGContextRestoreGState(c);
+        [G(0, 0.65f) set];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectInset(r, 0.5f, 0.5f) cornerRadius:11.5f] stroke];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectInset(hole, -0.5f, -0.5f) cornerRadius:8.5f] stroke];
+    }) resizableImageWithCapInsets:UIEdgeInsetsMake(0, 31, 0, 31)]);
+}
+
+// Its upper edge lies on the rim.
++ (UIImage *)rulerArrow {
+    FT_ONCE((Draw(CGSizeMake(28, 14), NO, ^(CGContextRef c) {
+        UIBezierPath *p = [UIBezierPath bezierPath];
+        [p moveToPoint:CGPointMake(1, 0)];
+        [p addLineToPoint:CGPointMake(14, 13)];
+        [p addLineToPoint:CGPointMake(27, 0)];
+        [C(0xB4BAC3) set];
+        [p fill];
+        [G(0, 0.65f) set];
+        [p stroke];
+    })));
+}
 @end
 
 UILabel *FTEngrave(UILabel *l, BOOL darkText) {

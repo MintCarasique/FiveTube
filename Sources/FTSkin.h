@@ -43,6 +43,12 @@
 + (UIImage *)glow;                // lamp behind the selected tab
 + (UIImage *)track:(BOOL)filled;
 + (UIImage *)knob;
++ (void)drawMarkAt:(CGPoint)center size:(CGSize)size;     // the beginning of a chapter
++ (UIImage *)rulerGlass;        // a rim 4 wide around a hole, with a shadow of 12 on all sides
++ (UIImage *)rulerArrow;
++ (UIImage *)rulerFloor;
++ (UIImage *)rulerGroove:(BOOL)filled;
++ (void)drawFlagAt:(CGPoint)top height:(CGFloat)height lit:(BOOL)lit;       // the beginning of a chapter on the ruler
 @end
 
 // Text pressed into the surface it lies on.

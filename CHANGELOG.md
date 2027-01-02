@@ -7,6 +7,9 @@
 - **Your playlists.** When you are signed in, the library has a tab with your playlists, those you added from others, the liked videos and Watch Later. A video opened from a playlist is followed by the rest of it.
 - **Save to your playlists.** When you are signed in, the bookmark key under a video asks where to keep it: on this iPad, in Watch Later or in your own playlists. Touch and hold a video in any list for the same choice.
 - **Search for channels and playlists.** The results have a switch: videos, channels, playlists.
+- **Chapters.** Marks beside the slider show where the chapters of a video begin. Their names appear while you drag, and the knob sticks to a mark when it comes near.
+- **A ruler for exact seeking.** Rest your finger while you drag, and a glass ruler with seconds appears above the knob. While it is there, the same movement leads much less far.
+- The video now goes on exactly where you let go of the slider, not a few seconds away.
 - Videos of many hours begin after a few seconds. Before, they took half a minute or did not begin at all.
 
 ## 1.6

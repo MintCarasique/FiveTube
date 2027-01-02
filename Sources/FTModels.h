@@ -52,7 +52,13 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 + (NSArray *)playlistsWithJSON:(id)json;     // nil when the answer is something else
 @end
 
+@interface FTChapter : NSObject
+@property (nonatomic) double start;
+@property (nonatomic, copy) NSString *title;
+@end
+
 @interface FTWatchInfo : NSObject
+@property (nonatomic, strong) NSArray *chapters;        // FTChapter in the order of time, nil without any
 @property (nonatomic, copy) NSString *title, *views, *date, *details, *channel, *channelId, *subscribers, *avatar, *likeStatus, *likes, *commentsToken, *commentCount;
 @property (nonatomic) BOOL subscribed;
 @property (nonatomic, strong) NSArray *related;
