@@ -108,10 +108,12 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 // A tab with a few pages behind a segmented control.
 @interface FTSectionsVC : FTFeedVC
 + (FTSectionsVC *)sections:(NSArray *)pages heading:(NSString *)heading;
+- (void)forget;                 // all that was loaded
 @end
 
-@interface FTResultsVC : FTFeedVC
-- (id)initWithQuery:(NSString *)query;
+// The same query among videos, channels and playlists.
+@interface FTResultsVC : FTSectionsVC
+@property (nonatomic, copy) NSString *query;
 @end
 
 @implementation FTFeedVC
@@ -129,7 +131,13 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     return [FTSectionsVC sections:[NSArray arrayWithObjects:[self feed:@"FEtopics_music" heading:FTStr(@"Music")], [self feed:@"FEtopics_gaming" heading:FTStr(@"Gaming")],
                                    [self feed:@"FEtopics_news" heading:FTStr(@"News")], [self feed:@"FEtopics_sports" heading:FTStr(@"Sports")], nil] heading:FTStr(@"Explore")];
 }
-+ (FTFeedVC *)results:(NSString *)query { return [[FTResultsVC alloc] initWithQuery:query]; }
++ (FTFeedVC *)results:(NSString *)query {
+    // The filters of YouTube's search. Without one the TV search is mostly Shorts.
+    FTResultsVC *v = (FTResultsVC *)[FTResultsVC sections:[NSArray arrayWithObjects:[self feed:@"EgIQAQ==" heading:FTStr(@"Videos")], [self feed:@"EgIQAg==" heading:FTStr(@"Channels")],
+                                                           [self feed:@"EgIQAw==" heading:FTStr(@"Playlists")], nil] heading:FTStr(@"Search")];
+    v.query = query;
+    return v;
+}
 + (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:FTStr(@"Subscriptions")]; }
 + (FTFeedVC *)library {
     return [FTSectionsVC sections:[NSArray arrayWithObjects:[self make:FTFeedHistory browse:nil heading:FTStr(@"History")],
@@ -473,18 +481,11 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     NSMutableDictionary *pockets = [NSMutableDictionary dictionary];
     _hasLine = [self isChannel] && ([_page.subtitle length] || _page.avatar);
     if (_hasLine) [rows addObject:_page.subtitle ?: @""];
-    NSArray *shelves = _page.shelves;
-    if (_search && [shelves count] > 1) {
-        // Every next page of a search comes as a shelf that repeats the query. Show one grid.
-        FTShelf *all = [[FTShelf alloc] init];
-        for (FTShelf *s in shelves) [all.items addObjectsFromArray:s.items];
-        shelves = [NSArray arrayWithObject:all];
-    }
-    for (FTShelf *s in shelves) {
+    for (FTShelf *s in _page.shelves) {
         if ([s.title length]) [rows addObject:s.title];
         NSUInteger n = [s.items count];
         // A lone shelf goes on by scrolling: its continuation is the one of the page.
-        BOOL pocket = !_search && s.continuation && ![s.continuation isEqualToString:_page.continuation];
+        BOOL pocket = s.continuation && ![s.continuation isEqualToString:_page.continuation];
         // The pocket is the last place of a full row; what it leaves no room for waits until it is touched.
         if (pocket) { if (n + 1 > _columns) n -= (n + 1) % _columns; }
         // The home page only samples its sections, so it ends them with a full row.
@@ -619,6 +620,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _kind = s->_kind;
     _browseId = s->_browseId;
 }
+- (void)forget { _page = nil; _pages = nil; }
 - (void)shortsChanged { _pages = nil; [super shortsChanged]; }
 - (void)authChanged:(NSNotification *)n { if (!n.object) _pages = nil; [super authChanged:n]; }
 
@@ -683,27 +685,18 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 
 #pragma mark Search results
 
-@implementation FTResultsVC {
-    NSString *_query;
-}
-- (id)initWithQuery:(NSString *)query {
-    if ((self = [super init])) {
-        _query = [query copy];
-        _search = YES;
-        self.heading = FTStr(@"Search");
-    }
-    return self;
-}
+@implementation FTResultsVC
 - (BOOL)canRefresh { return NO; }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    _search = YES;
     _box.query = _query;
 }
-// Another search takes the place of this one instead of piling up pages.
+// Another search takes the place of this one instead of piling up pages. It goes on among the same kind of things.
 - (void)search:(NSString *)query {
-    _query = [query copy];
+    self.query = query;
     _box.query = query;
-    _page = nil;
+    [self forget];
     [_table setContentOffset:CGPointMake(0, -_table.contentInset.top)];
     [self reload];
 }
@@ -716,10 +709,15 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     _moreRetry.hidden = YES;
     if (!_page) [self buildRows];
     [_spinner startAnimating];
-    [FTAPI search:_query completion:^(FTPage *page, NSError *e) {
+    [self ask:request again:YES];
+}
+// Now and then YouTube answers with an empty page, and with a full one a moment later.
+- (void)ask:(NSUInteger)request again:(BOOL)again {
+    [FTAPI search:_query filter:_browseId completion:^(FTPage *page, NSError *e) {
         if (request != self->_request) return;
-        for (FTShelf *s in page.shelves) s.title = nil;
+        if (page && ![page.shelves count] && again) { [self ask:request again:NO]; return; }
         [self finish:page error:e];
+        if (page && ![page.shelves count]) self->_message.text = FTStr(@"Nothing found.");
     }];
 }
 @end

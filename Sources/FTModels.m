@@ -37,7 +37,8 @@ static NSString *FTJoin(NSArray *parts) {
 
 - (BOOL)setType:(NSString *)type {
     if ([type rangeOfString:@"CHANNEL"].length) _kind = FTItemChannel;
-    else if ([type rangeOfString:@"PLAYLIST"].length || [type rangeOfString:@"PODCAST"].length || [type rangeOfString:@"ALBUM"].length) _kind = FTItemPlaylist;
+    else if ([type rangeOfString:@"PLAYLIST"].length || [type rangeOfString:@"PODCAST"].length || [type rangeOfString:@"ALBUM"].length ||
+             [type rangeOfString:@"COURSE"].length) _kind = FTItemPlaylist;
     else if ([type rangeOfString:@"VIDEO"].length || [type rangeOfString:@"SHORT"].length || [type hasSuffix:@"_MUSIC"]) _kind = FTItemVideo;
     else return NO;
     if ([type rangeOfString:@"SHORT"].length) _isShort = YES;
@@ -122,8 +123,8 @@ static NSString *FTJoin(NSArray *parts) {
         if (joined) [lines addObject:joined];
     }
     [i setLines:lines];
-    id image = FTFind(FTGet(t, @"contentImage"), @"sources");
-    i.thumb = FTFixURL(FTGetString(image, @"0.url"));
+    // Not just any "sources": the badge of a playlist has an icon with its own.
+    i.thumb = FTFixURL(FTGetString(FTFind(FTGet(t, @"contentImage"), @"thumbnailViewModel"), @"image.sources.0.url"));
     id badge = FTFind(FTGet(t, @"contentImage"), @"thumbnailBadgeViewModel");
     i.badge = FTGetString(badge, @"text");
     if ([FTGetString(badge, @"badgeStyle") rangeOfString:@"LIVE"].length) i.live = YES;
@@ -231,6 +232,17 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
         p.title = FTText(FTGet(FTFind(FTFind(json, @"leftColumn"), @"entityMetadataRenderer"), @"title"));
     }
     return p;
+}
+
+- (void)merge {
+    FTShelf *all = [[FTShelf alloc] init];
+    NSMutableSet *known = [NSMutableSet set];
+    for (FTShelf *s in _shelves) {
+        if (!_continuation) self.continuation = s.continuation;
+        for (FTItem *i in s.items) if (![known containsObject:i.itemId]) { [known addObject:i.itemId]; [all.items addObject:i]; }
+    }
+    [_shelves removeAllObjects];
+    if ([all.items count]) [_shelves addObject:all];
 }
 
 - (void)append:(FTPage *)next {

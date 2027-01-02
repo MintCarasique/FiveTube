@@ -498,7 +498,10 @@ static NSString *PicturePath(FTItem *i) {
         UIImage *saved = path ? [UIImage imageWithData:[NSData dataWithContentsOfFile:path]] : nil;
         if (saved) { done(DrawPicture(i, j->size, saved), YES); return; }
         // For videos always ask for the 320x180 picture: it is a tenth of the size YouTube offers by default.
-        NSString *url = i.kind == FTItemVideo ? [NSString stringWithFormat:@"https://i.ytimg.com/vi/%@/mqdefault.jpg", i.itemId] : i.thumb;
+        // The cover of a playlist is mostly that of a video too.
+        static NSString *const covers = @"https://i.ytimg.com/vi/";
+        NSString *cover = i.kind == FTItemVideo ? i.itemId : i.kind == FTItemPlaylist && [i.thumb hasPrefix:covers] ? [[[i.thumb substringFromIndex:[covers length]] componentsSeparatedByString:@"/"] objectAtIndex:0] : nil;
+        NSString *url = cover ? [NSString stringWithFormat:@"%@%@/mqdefault.jpg", covers, cover] : i.thumb;
         NSURL *u = url ? [NSURL URLWithString:url] : nil;
         if (!u) { done(DrawPicture(i, j->size, nil), YES); return; }
         [FTNet send:[NSURLRequest requestWithURL:u] completion:^(NSData *d, NSInteger status, NSError *e) {

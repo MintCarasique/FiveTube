@@ -41,6 +41,7 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 @property (nonatomic, copy) NSString *avatar;
 @property (nonatomic, copy) NSString *visitor;      // the same for the page
 + (FTPage *)pageWithJSON:(id)json;
+- (void)merge;                  // one list of everything: a search comes in parts that repeat the query and each other
 - (void)append:(FTPage *)next;
 @end
 

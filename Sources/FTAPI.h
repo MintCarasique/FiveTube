@@ -8,7 +8,8 @@ extern NSString *const FTUserAgentPlayer;
 // All completion blocks run on the main queue.
 @interface FTAPI : NSObject
 + (void)browse:(NSString *)browseId completion:(void (^)(FTPage *page, NSError *error))block;
-+ (void)search:(NSString *)query completion:(void (^)(FTPage *page, NSError *error))block;
+// filter: what to look for, in the words of YouTube's own search page.
++ (void)search:(NSString *)query filter:(NSString *)filter completion:(void (^)(FTPage *page, NSError *error))block;
 + (void)more:(NSString *)continuation visitor:(NSString *)visitor search:(BOOL)search completion:(void (^)(FTPage *page, NSError *error))block;
 // The endless feed of Shorts: a few ids at a time. continuation and visitor are nil at its beginning, later those of the last answer.
 + (void)shorts:(NSString *)continuation visitor:(NSString *)visitor completion:(void (^)(NSArray *ids, NSString *next, NSString *visitor, NSError *error))block;

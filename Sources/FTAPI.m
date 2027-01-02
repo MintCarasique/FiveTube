@@ -85,6 +85,7 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
 + (void)page:(NSString *)endpoint body:(NSDictionary *)body mask:(NSString *)mask visitor:(NSString *)visitor completion:(void (^)(FTPage *, NSError *))block {
     [self tv:endpoint client:FTClientTV body:body mask:mask visitor:visitor completion:^(id j, NSError *e) {
         FTPage *p = j ? [FTPage pageWithJSON:j] : nil;
+        if ([endpoint isEqualToString:@"search"]) [p merge];
         FTMain(^{ block(p, e); });
     }];
 }
@@ -102,9 +103,8 @@ static void FTMain(dispatch_block_t b) { dispatch_async(dispatch_get_main_queue(
     [self page:@"browse" body:[NSDictionary dictionaryWithObject:browseId forKey:@"browseId"] mask:mask visitor:nil completion:block];
 }
 
-+ (void)search:(NSString *)query completion:(void (^)(FTPage *, NSError *))block {
-    // The filter "videos only": otherwise the TV search is mostly Shorts.
-    [self page:@"search" body:[NSDictionary dictionaryWithObjectsAndKeys:query, @"query", @"EgIQAQ==", @"params", nil] mask:nil visitor:nil completion:block];
++ (void)search:(NSString *)query filter:(NSString *)filter completion:(void (^)(FTPage *, NSError *))block {
+    [self page:@"search" body:[NSDictionary dictionaryWithObjectsAndKeys:query, @"query", filter, @"params", nil] mask:nil visitor:nil completion:block];
 }
 
 // Without an account YouTube goes on only for the visitor it gave the beginning to.
