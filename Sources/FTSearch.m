@@ -14,13 +14,15 @@
 }
 @end
 
+const CGFloat kSearchWidth = 220;
+
 @implementation FTSearchBox
 
 - (id)initWithAction:(void (^)(NSString *))block {
-    if (!(self = [super initWithFrame:CGRectMake(0, 0, 220, 44)])) return nil;
+    if (!(self = [super initWithFrame:CGRectMake(0, 0, kSearchWidth, 44)])) return nil;
     _action = [block copy];
     // The bar keeps 5 clear points around its field: without them it ends as far from the edge as the keys on the left.
-    _field = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 225, 44)];
+    _field = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, kSearchWidth + 5, 44)];
     _field.placeholder = FTStr(@"Search videos");
     _field.autocorrectionType = UITextAutocorrectionTypeNo;
     _field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -39,7 +41,12 @@
     _words.tableView.delegate = nil;
     _words.tableView.dataSource = nil;
 }
-- (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(220, 44); }
+- (CGSize)sizeThatFits:(CGSize)size { return self.bounds.size; }
+- (CGFloat)width { return self.bounds.size.width; }
+- (void)setWidth:(CGFloat)width {
+    self.bounds = CGRectMake(0, 0, width, 44);
+    _field.frame = CGRectMake(0, 0, width + 5, 44);
+}
 
 - (void)setQuery:(NSString *)query {
     _query = [query copy];

@@ -72,7 +72,7 @@ UISegmentedControl *FTSegments(NSArray *titles, id target, SEL action) {
 
 #pragma mark Grid
 
-typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTFeedSaved, FTFeedQueue } FTFeedKind;
+typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTFeedSaved, FTFeedQueue, FTFeedPlaylists } FTFeedKind;
 
 @interface FTFeedVC () <UITableViewDataSource, UITableViewDelegate> {
 @public
@@ -133,7 +133,8 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 + (FTFeedVC *)subscriptions { return [self make:FTFeedSubscriptions browse:nil heading:FTStr(@"Subscriptions")]; }
 + (FTFeedVC *)library {
     return [FTSectionsVC sections:[NSArray arrayWithObjects:[self make:FTFeedHistory browse:nil heading:FTStr(@"History")],
-                                   [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")], [self make:FTFeedQueue browse:nil heading:FTStr(@"Queue")], nil] heading:FTStr(@"Library")];
+                                   [self make:FTFeedSaved browse:nil heading:FTStr(@"Saved")], [self make:FTFeedQueue browse:nil heading:FTStr(@"Queue")],
+                                   [self make:FTFeedPlaylists browse:nil heading:FTStr(@"Playlists")], nil] heading:FTStr(@"Library")];
 }
 
 - (id)init {
@@ -162,7 +163,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 
 // Kept on the iPad: always up to date, nothing to refresh.
-- (BOOL)isLocal { return _kind == FTFeedSaved || _kind == FTFeedQueue || (![FTAuth shared].signedIn && (_kind == FTFeedHistory || _kind == FTFeedSubscriptions)); }
+- (BOOL)isLocal { return _kind == FTFeedSaved || _kind == FTFeedQueue || (![FTAuth shared].signedIn && (_kind == FTFeedHistory || _kind == FTFeedSubscriptions || _kind == FTFeedPlaylists)); }
 - (BOOL)canRefresh { return ![self isChannel] && ![self isLocal]; }
 - (BOOL)isChannel { return _kind == FTFeedRemote && [_browseId hasPrefix:@"UC"]; }
 
@@ -243,12 +244,13 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 - (void)showKey:(UIBarButtonItem *)key {
     if (key == _key && self.navigationItem.rightBarButtonItems) return;
     _key = key;
-    self.navigationItem.rightBarButtonItems = [NSArray arrayWithObjects:_boxItem, _subscribe, nil];
+    [self placeBox];
     NSMutableArray *left = [NSMutableArray array];
     if (_account) [left addObject:_account];
     if (key) [left addObject:key];
     self.navigationItem.leftBarButtonItems = left;
 }
+- (void)placeBox { self.navigationItem.rightBarButtonItems = [NSArray arrayWithObjects:_boxItem, _subscribe, nil]; }
 - (void)search:(NSString *)query { [self.navigationController pushViewController:[FTFeedVC results:query] animated:YES]; }
 
 // The wheel takes the place of "Refresh" while the page on the screen is being replaced.
@@ -285,7 +287,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 
 - (void)authChanged:(NSNotification *)n {
     if (n.object) return;   // only the account name arrived
-    if (_kind == FTFeedHome || _kind == FTFeedSubscriptions || _kind == FTFeedHistory) { _page = nil; [self refreshWhenVisible]; }
+    if (_kind == FTFeedHome || _kind == FTFeedSubscriptions || _kind == FTFeedHistory || _kind == FTFeedPlaylists) { _page = nil; [self refreshWhenVisible]; }
 }
 - (void)storeChanged {
     if ([self isLocal]) [self refreshWhenVisible];
@@ -306,7 +308,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     }
     [self show];
     _message.text = [items count] ? nil : empty;
-    _signIn.hidden = [items count] || _kind != FTFeedSubscriptions;
+    _signIn.hidden = [items count] || (_kind != FTFeedSubscriptions && _kind != FTFeedPlaylists);
 }
 
 - (void)reload {
@@ -332,6 +334,9 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         case FTFeedSubscriptions:
             if (!signedIn) { [self showLocal:[FTStore shared].channels empty:FTStr(@"Subscribe to channels on their pages, or sign in to see your subscriptions.")]; return; }
             browse = @"FEsubscriptions"; break;
+        case FTFeedPlaylists:       // begins with the liked videos and "Watch Later"
+            if (!signedIn) { [self showLocal:nil empty:FTStr(@"Sign in to see your playlists and Watch Later.")]; return; }
+            browse = @"FEplaylist_aggregation"; break;
         case FTFeedHome:
             if (!signedIn) { [self loadHome:[NSArray arrayWithObjects:@"FEtopics_music", @"FEtopics_gaming", @"FEtopics_sports", nil] into:nil request:request]; return; }
             browse = @"FEtopics"; break;
@@ -599,6 +604,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
     NSMutableDictionary *_pages;    // loaded sections by number
     NSUInteger _now;
     UISegmentedControl *_segments;
+    CGFloat _wide;                  // of the segments
 }
 + (FTSectionsVC *)sections:(NSArray *)pages heading:(NSString *)heading {
     FTSectionsVC *v = [[self alloc] init];
@@ -630,12 +636,30 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         all += w[i];
         widest = MAX(widest, w[i]);
     }
-    if (widest + 16 > 288 / n) for (NSUInteger i = 0; i < [_sections count] && i < 4; i++) [_segments setWidth:floorf(w[i] + (288 - all) / n) forSegmentAtIndex:i];
+    _wide = MAX(288, 2 * ceilf((all + 20 * n) / 2));
+    if (widest + 16 > _wide / n) for (NSUInteger i = 0; i < [_sections count] && i < 4; i++) [_segments setWidth:floorf(w[i] + (_wide - all) / n) forSegmentAtIndex:i];
+    CGRect f = _segments.frame;
+    f.size.width = _wide;
+    _segments.frame = f;
+}
+// Long words need more than the field leaves them when the iPad is held upright. Then the field gives way, so that the
+// segments still stand in the middle.
+- (void)fitBox:(UIInterfaceOrientation)o {
+    CGFloat w = UIInterfaceOrientationIsLandscape(o) ? kSearchWidth : MIN(kSearchWidth, 364 - _wide / 2);
+    if (_box.bounds.size.width == w) return;
+    _box.width = w;
+    self.navigationItem.rightBarButtonItems = nil;
+    [self placeBox];
+}
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)o duration:(NSTimeInterval)d {
+    [super willRotateToInterfaceOrientation:o duration:d];
+    [self fitBox:o];
 }
 // The history of the account grows with every video. A list being read is left alone.
 - (void)viewWillAppear:(BOOL)animated {
     if (_kind == FTFeedHistory && ![self isLocal] && _page && _table.contentOffset.y <= 0) _stale = YES;
     [super viewWillAppear:animated];
+    [self fitBox:self.interfaceOrientation];
 }
 - (void)sectionChanged {
     if (!_pages) _pages = [[NSMutableDictionary alloc] init];

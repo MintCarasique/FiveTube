@@ -236,12 +236,14 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
 - (void)append:(FTPage *)next {
     NSMutableSet *known = [NSMutableSet set];
     for (FTShelf *s in _shelves) for (FTItem *i in s.items) [known addObject:i.itemId];
+    BOOL added = NO;
     for (FTShelf *s in next.shelves) {
-        if ([s.title length] || ![_shelves count]) { [_shelves addObject:s]; continue; }
+        if ([s.title length] || ![_shelves count]) { [_shelves addObject:s]; added = YES; continue; }
         FTShelf *last = [_shelves lastObject];
-        for (FTItem *i in s.items) if (![known containsObject:i.itemId]) [last.items addObject:i];
+        for (FTItem *i in s.items) if (![known containsObject:i.itemId]) { [last.items addObject:i]; added = YES; }
     }
-    self.continuation = next.continuation;
+    // The list of playlists never says that it is over: it gives the same ones out again.
+    self.continuation = added || ![next.shelves count] ? next.continuation : nil;
 }
 @end
 
