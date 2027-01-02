@@ -47,13 +47,13 @@ Turn the knob or swipe to change the channel. There is noise until the picture c
 
 - Home, topics to explore (music, gaming, news, sports), channels, and search with suggestions.
 - Pull a page down to refresh it: a seam is stitched while you pull.
-- History, saved videos and the queue in one library.
+- History, saved videos, the queue and your playlists in one library.
 
 **Account**
 
 - Optional. Without one, history, subscriptions and saved videos are kept on the iPad.
 - You sign in with a code and never type your password on the iPad.
-- With an account you get your own home feed, subscriptions, history and ratings.
+- With an account you get your own home feed, subscriptions, history, ratings, playlists and Watch Later.
 - Age-restricted videos play when you are signed in, also up to 720p. The first one takes about half a minute to open, and so does the first one after YouTube updates its player; the others open in a few seconds.
 
 **The app itself**

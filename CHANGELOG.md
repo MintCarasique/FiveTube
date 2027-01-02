@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7
+
+### New
+
+- **Your playlists.** When you are signed in, the library has a tab with your playlists, those you added from others, the liked videos and Watch Later. A video opened from a playlist is followed by the rest of it.
+
 ## 1.6
 
 ### New
