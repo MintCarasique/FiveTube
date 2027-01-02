@@ -31,6 +31,8 @@ Actions also builds pull requests. A push to `main` alone starts nothing; to try
 - `FTSolver`, `solver.c`, `Resources/solver.js`: addresses of age-restricted videos. YouTube gives them only to signed-in clients, and they open after the code of its own web player has recalculated two values. The app downloads that code from YouTube, keeps the few functions it needs and runs them in QuickJS (`Vendor/quickjs`).
 - `remux.c`: YouTube gives age-restricted videos as MP4 files with separate picture and sound, which iOS 5 cannot join. While they are downloaded they are repacked into HLS, without transcoding.
 - `FTPlayerView`, `FTWatchVC`: the player and the watch page.
+- `FTTimeSlider`: the slider of the player with the marks of the chapters and the ruler.
+- `FTSaveTo`: the popover that saves a video to this iPad, Watch Later or a playlist.
 - `FTQueue`, `FTQueueView`: the queue and its list.
 - `FTPull`: pulling a page down to refresh it.
 - `FTSkin`, `FTUI`, `FTFeedVC`, `main`: textures, cards, pages, tabs. Bars, tabs, search, popovers and settings are standard UIKit elements, textured with the appearance API of iOS 5. The layout follows the iPad Human Interface Guidelines of 2010 and the iOS HIG of 2011.

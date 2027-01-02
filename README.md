@@ -39,7 +39,7 @@ Turn the knob or swipe to change the channel. There is noise until the picture c
 - Video up to 720p, with a choice of quality, subtitles, full screen and dubbed sound where YouTube has it.
 - Goes on where you stopped, also on another device when you use an account.
 - A queue: touch and hold a video to add it. The list shows when each video will begin, and can be edited, shuffled and repeated.
-- Chapters beside the slider, and a glass ruler for exact seeking.
+- Marks beside the slider show the chapters. Rest your finger while you drag, and a glass ruler appears for seeking to the second.
 - Playlists play through to the end. The next video is announced ten seconds ahead.
 - Related videos, and comments with replies.
 - Sound with the screen off, if you want it.
@@ -55,6 +55,7 @@ Turn the knob or swipe to change the channel. There is noise until the picture c
 - Optional. Without one, history, subscriptions and saved videos are kept on the iPad.
 - You sign in with a code and never type your password on the iPad.
 - With an account you get your own home feed, subscriptions, history, ratings, playlists and Watch Later.
+- Videos can be saved to Watch Later and to your own playlists, from the video page or by a touch and hold in any list.
 - Age-restricted videos play when you are signed in, also up to 720p. The first one takes about half a minute to open, and so does the first one after YouTube updates its player; the others open in a few seconds.
 
 **The app itself**
