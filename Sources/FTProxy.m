@@ -22,6 +22,8 @@
 // One media playlist: remote address and the segments seen in it.
 @interface FTPlaylist : NSObject {
 @public
+    NSObject *gate;                 // held while the list is made
+    NSData *list;                   // for the player, once it is complete
     NSString *url, *prefix, *ext;
     NSDictionary *format;            // gives the url when it is first needed: solving takes the A4 a while
     NSMutableDictionary *segments;   // sequence number -> address without the common prefix
@@ -31,7 +33,10 @@
     double lap;                      // after so many seconds it begins again
 }
 @end
+static NSString *const FTListType = @"application/vnd.apple.mpegurl";
+
 @implementation FTPlaylist
+- (id)init { if ((self = [super init])) gate = [NSObject new]; return self; }
 - (void)dealloc { TrackClose(track); }
 @end
 
@@ -215,8 +220,8 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
         [self sendPlaylist:[self master:[[kind substringFromIndex:7] intValue]] head:head fd:fd];
     } else if ([kind isEqualToString:@"p"] && [p count] == 4) {
         NSString *name = [[p objectAtIndex:3] stringByDeletingPathExtension];
-        NSString *text = [self mediaPlaylist:name];
-        if (text) [self sendPlaylist:text head:head fd:fd]; else [self fail:502 fd:fd];
+        NSData *list = [self mediaPlaylist:name];
+        if (list) [self send:list type:FTListType head:head fd:fd]; else [self fail:502 fd:fd];
     } else if ([kind isEqualToString:@"s"] && [p count] == 5) {
         FTPlaylist *pl;
         NSString *url = nil, *ext;
@@ -249,7 +254,7 @@ static int FTWriteChunk(void *context, const void *bytes, size_t len) {
 }
 
 - (void)sendPlaylist:(NSString *)text head:(BOOL)head fd:(int)fd {
-    [self send:[text dataUsingEncoding:NSUTF8StringEncoding] type:@"application/vnd.apple.mpegurl" head:head fd:fd];
+    [self send:[text dataUsingEncoding:NSUTF8StringEncoding] type:FTListType head:head fd:fd];
 }
 - (void)send:(NSData *)d type:(NSString *)type head:(BOOL)head fd:(int)fd {
     if (FTWriteString(fd, [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: %@\r\nContent-Length: %lu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", type, (unsigned long)[d length]]) && !head)
@@ -606,77 +611,119 @@ static double FTLengthOf(Track *t) {
     return [NSString stringWithFormat:@"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n%@#EXT-X-ENDLIST\n", (int)ceil(longest), list];
 }
 
-// Downloads a media playlist and points its segments at this server. Blocks the calling thread.
-- (NSString *)mediaPlaylist:(NSString *)name {
+// A long video has thousands of addresses, a megabyte and more. Strings take a quarter of a minute for that on this iPad,
+// and the player asks for the same list again and again. So this works on bytes, and a list that has an end is made once.
+- (NSData *)mediaPlaylist:(NSString *)name {
     FTPlaylist *p;
     @synchronized(self) { p = [_playlists objectForKey:name]; }
     if (!p) return nil;
-    if (p->index) return [self playlistOfTrack:p name:name];
-    __block NSString *text = nil;
-    for (int attempt = 0; attempt < 3 && !text; attempt++) {
+    @synchronized(p->gate) {
+        if (p->list) return p->list;
+        if (p->index) return p->list = [[self playlistOfTrack:p name:name] dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *source = [self download:p->url];
+        return source ? [self localList:source of:p name:name] : nil;
+    }
+}
+
+// Blocks the calling thread.
+- (NSData *)download:(NSString *)url {
+    __block NSData *data = nil;
+    for (int attempt = 0; attempt < 3 && !data; attempt++) {
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:p->url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+        NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
         [r setValue:FTUserAgentPlayer forHTTPHeaderField:@"User-Agent"];
         [FTNet send:r completion:^(NSData *d, NSInteger status, NSError *e) {
-            if (d && status == 200) text = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+            if ([d length] && status == 200) data = d;
             dispatch_semaphore_signal(sem);
         }];
         dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
     }
-    if (!text) return nil;
+    return data;
+}
 
-    NSArray *lines = [text componentsSeparatedByString:@"\n"];
-    text = nil;
+// The next line without its end, NULL behind the last one.
+static const char *FTLine(const char **at, const char *end, size_t *length) {
+    const char *line = *at;
+    if (line >= end) return NULL;
+    const char *stop = memchr(line, '\n', (size_t)(end - line)) ?: end;
+    *at = stop + 1;
+    *length = (size_t)(stop - line);
+    return line;
+}
+#define FT_STARTS(line, length, text) ((length) >= sizeof text - 1 && !memcmp(line, text, sizeof text - 1))
+static double FTNumber(const char *line, size_t length, size_t from) {
+    char number[32] = "";
+    if (length > from) memcpy(number, line + from, MIN(length - from, sizeof number - 1));
+    return strtod(number, NULL);
+}
+
+// Points the segments of a media playlist at this server.
+- (NSData *)localList:(NSData *)source of:(FTPlaylist *)p name:(NSString *)name {
+    const char *bytes = [source bytes], *end = bytes + [source length], *at = bytes, *line, *first = NULL;
+    size_t n, common = 0;
     BOOL vod = NO;
-    NSString *prefix = nil;
-    for (NSString *l in lines) {
-        if ([l hasPrefix:@"#EXT-X-ENDLIST"]) vod = YES;
-        // Long videos have thousands of addresses that differ only at the end.
-        if ([l hasPrefix:@"http"]) prefix = prefix ? [prefix commonPrefixWithString:l options:NSLiteralSearch] : l;
+    while ((line = FTLine(&at, end, &n))) {
+        if (FT_STARTS(line, n, "#EXT-X-ENDLIST")) vod = YES;
+        if (!FT_STARTS(line, n, "http")) continue;
+        // The addresses of one video differ only at the end.
+        if (!first) { first = line; common = n; continue; }
+        size_t same = 0;
+        while (same < common && same < n && first[same] == line[same]) same++;
+        common = same;
     }
-    if (!vod) prefix = @"";
+    if (!vod) common = 0;
     long long seq = 0;
     double length = 0;
-    NSMutableString *out = [NSMutableString string];
+    NSMutableData *out = [NSMutableData dataWithCapacity:[source length] / 8];
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
-    for (NSString *l in lines) @autoreleasepool {
-        if ([l hasPrefix:@"#EXT-X-MEDIA-SEQUENCE:"]) seq = [[l substringFromIndex:22] longLongValue];
-        if ([l hasPrefix:@"#EXTINF:"]) length += [[l substringFromIndex:8] doubleValue];
-        if ([l hasPrefix:@"http"]) {
-            NSString *tail = [NSString stringWithString:[l substringFromIndex:[prefix length]]];
-            [found setObject:tail forKey:[NSNumber numberWithLongLong:seq]];
-            [out appendFormat:@"/%@/s/%@/%lld.%@\n", _token, name, seq, p->ext];
+    NSUInteger from = NSNotFound, to = NSNotFound;
+    const char *token = [_token UTF8String], *local = [name UTF8String], *ext = [p->ext UTF8String];
+    at = bytes;
+    while ((line = FTLine(&at, end, &n))) @autoreleasepool {
+        if (!n) continue;
+        if (FT_STARTS(line, n, "http")) {
+            NSString *tail = [[NSString alloc] initWithBytes:line + common length:n - common encoding:NSUTF8StringEncoding];
+            if (tail) [found setObject:tail forKey:[NSNumber numberWithLongLong:seq]];
+            char address[256];
+            int size = snprintf(address, sizeof address, "/%s/s/%s/%lld.%s\n", token, local, seq, ext);
+            [out appendBytes:address length:MIN((size_t)size, sizeof address - 1)];
             seq++;
-        } else if ([l length]) {
-            [out appendFormat:@"%@\n", l];
+            continue;
         }
+        if (FT_STARTS(line, n, "#EXT-X-MEDIA-SEQUENCE:")) seq = (long long)FTNumber(line, n, 22);
+        if (FT_STARTS(line, n, "#EXTINF:")) { length += FTNumber(line, n, 8); if (from == NSNotFound) from = [out length]; }
+        if (to == NSNotFound && FT_STARTS(line, n, "#EXT-X-ENDLIST")) to = [out length];
+        [out appendBytes:line length:n];
+        [out appendBytes:"\n" length:1];
     }
     @synchronized(self) {
-        p->prefix = prefix ?: @"";
+        p->prefix = common ? [[NSString alloc] initWithBytes:first length:common encoding:NSUTF8StringEncoding] : @"";
         if (vod) [p->segments removeAllObjects];
         else for (NSNumber *k in [p->segments allKeys]) if ([k longLongValue] < seq - 2000) [p->segments removeObjectForKey:k];
         [p->segments addEntriesFromDictionary:found];
     }
+    if (!vod) return out;
     // Here too the list goes on behind the end. These segments keep their times, so a lap is a discontinuity.
-    NSUInteger from = [out rangeOfString:@"#EXTINF:"].location, to = [out rangeOfString:@"#EXT-X-ENDLIST"].location;
-    if (vod && length > 1 && from < to && to != NSNotFound) {
-        NSArray *one = [[out substringWithRange:NSMakeRange(from, to - from)] componentsSeparatedByString:@"\n"];
-        NSMutableString *more = [NSMutableString string];
-        for (double listed = length, end = FTListed(length); listed < end;) @autoreleasepool {
-            [more appendString:@"#EXT-X-DISCONTINUITY\n"];
-            for (NSString *l in one) {
-                if ([l hasPrefix:@"#EXTINF:"]) {
-                    if (listed >= end) break;
-                    listed += [[l substringFromIndex:8] doubleValue];
+    if (length > 1 && from != NSNotFound && to != NSNotFound && from < to) {
+        NSMutableData *more = [NSMutableData data];
+        const char *one = (const char *)[out bytes] + from, *stop = (const char *)[out bytes] + to;
+        for (double listed = length, goal = FTListed(length); listed < goal;) {
+            [more appendBytes:"#EXT-X-DISCONTINUITY\n" length:21];
+            at = one;
+            while ((line = FTLine(&at, stop, &n))) {
+                if (FT_STARTS(line, n, "#EXTINF:")) {
+                    if (listed >= goal) break;
+                    listed += FTNumber(line, n, 8);
                 }
-                if ([l length]) [more appendFormat:@"%@\n", l];
+                [more appendBytes:line length:n];
+                [more appendBytes:"\n" length:1];
             }
         }
-        [out insertString:more atIndex:to];
+        [out replaceBytesInRange:NSMakeRange(to, 0) withBytes:[more bytes] length:[more length]];
         @synchronized(self) {
             if ([p->ext isEqualToString:@"ts"] && [[_playlists allValues] containsObject:p]) self.lap = length;
         }
     }
-    return out;
+    return p->list = out;
 }
 @end
