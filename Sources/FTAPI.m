@@ -355,6 +355,34 @@ static NSError *FTNoStream(id j) {
         mask:nil completion:^(id j, NSError *e) { FTMain(^{ block(e); }); }];
 }
 
+// YouTube goes on telling the old state for a while after a change. Main queue only.
+static NSMutableDictionary *changes;        // "playlist video" -> the time of the change, below zero when the video was taken out
+static void FTRecall(NSArray *playlists, NSString *videoId) {
+    for (FTAccountList *p in playlists) {
+        double t = [[changes objectForKey:[NSString stringWithFormat:@"%@ %@", p.playlistId, videoId]] doubleValue];
+        if (t != 0 && fabs(CFAbsoluteTimeGetCurrent() - fabs(t)) < 600) p.contains = t > 0;
+    }
+}
+static void FTRemember(NSString *playlistId, NSString *videoId, BOOL on) {
+    if (!changes) changes = [[NSMutableDictionary alloc] init];
+    double now = CFAbsoluteTimeGetCurrent();
+    [changes setObject:[NSNumber numberWithDouble:on ? now : -now] forKey:[NSString stringWithFormat:@"%@ %@", playlistId, videoId]];
+}
+
++ (void)playlistsFor:(NSString *)videoId completion:(void (^)(NSArray *, NSError *))block {
+    [self tv:@"playlist/get_add_to_playlist" body:[NSDictionary dictionaryWithObject:[NSArray arrayWithObject:videoId] forKey:@"videoIds"]
+        mask:nil completion:^(id j, NSError *e) { NSArray *all = [FTAccountList playlistsWithJSON:j]; FTMain(^{ FTRecall(all, videoId); block(all, e); }); }];
+}
+
++ (void)setVideo:(NSString *)videoId in:(BOOL)on playlist:(NSString *)playlistId completion:(void (^)(NSError *))block {
+    NSDictionary *action = [NSDictionary dictionaryWithObjectsAndKeys:on ? @"ACTION_ADD_VIDEO" : @"ACTION_REMOVE_VIDEO_BY_VIDEO_ID", @"action", videoId, on ? @"addedVideoId" : @"removedVideoId", nil];
+    [self tv:@"browse/edit_playlist" body:[NSDictionary dictionaryWithObjectsAndKeys:playlistId, @"playlistId", [NSArray arrayWithObject:action], @"actions", nil] mask:nil completion:^(id j, NSError *e) {
+        // A refusal comes as an answer without an error.
+        if (!e && ![FTGetString(j, @"status") isEqualToString:@"STATUS_SUCCEEDED"]) e = FTError(FTStr(@"YouTube did not accept the change. Try again later."));
+        FTMain(^{ if (!e) FTRemember(playlistId, videoId, on); block(e); });
+    }];
+}
+
 + (void)trackingFor:(NSString *)videoId completion:(void (^)(NSString *, NSString *))block {
     [[FTAuth shared] withHeader:^(NSString *header) {
         if (!header) return;

@@ -903,20 +903,30 @@ static FTMenu *current;     // the system keeps neither the popover nor its dele
 @implementation FTMenu
 + (void)showFrom:(UIView *)anchor title:(NSString *)title options:(NSArray *)options selected:(NSInteger)selected
           choose:(void (^)(NSInteger))block closed:(void (^)(void))closed {
-    if (!anchor.window) return;
-    [current close];
-    FTMenu *m = [[FTMenu alloc] init];
-    m->_closed = [closed copy];
     FTMenuList *list = [[FTMenuList alloc] initWithStyle:UITableViewStylePlain];
     list.title = title;
     list->_options = options;
     list->_selected = selected;
     void (^choose)(NSInteger) = [block copy];
     list->_choose = ^(NSInteger i) { [current close]; choose(i); };
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:list];
+    [self showFrom:anchor page:list rows:[options count] closed:closed];
+}
+// Seven points of the bar lie in the frame of the popover.
+static CGSize PopoverSize(NSUInteger rows) { return CGSizeMake(320, 37 + 44 * MIN(8, (CGFloat)rows)); }
++ (void)fit:(UITableViewController *)page rows:(NSUInteger)rows {
+    if (!current) return;           // closed before its rows arrived
+    UINavigationController *nav = (UINavigationController *)current->_popover.contentViewController;
+    if (nav && nav == page.navigationController) [current->_popover setPopoverContentSize:PopoverSize(rows) animated:YES];
+}
++ (void)showFrom:(UIView *)anchor page:(UITableViewController *)page rows:(NSUInteger)rows closed:(void (^)(void))closed {
+    if (!anchor.window) return;
+    [current close];
+    FTMenu *m = [[FTMenu alloc] init];
+    m->_closed = [closed copy];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
     m->_popover = [[UIPopoverController alloc] initWithContentViewController:nav];
     m->_popover.delegate = m;
-    m->_popover.popoverContentSize = CGSizeMake(320, nav.navigationBar.frame.size.height + 44 * MIN(8, (CGFloat)[options count]));
+    m->_popover.popoverContentSize = PopoverSize(rows);
     current = m;
     // Its arrow would point at nothing after a turn of the device.
     [[NSNotificationCenter defaultCenter] addObserver:m selector:@selector(close) name:UIApplicationWillChangeStatusBarOrientationNotification object:nil];

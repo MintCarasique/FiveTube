@@ -2,13 +2,17 @@
 #import "FTAPI.h"
 #import "FTAuth.h"
 #import "FTCore.h"
+#import "FTSaveTo.h"
 #import "FTStore.h"
 #import "FTUI.h"
 
 @implementation FTActions {
     NSString *_watchtime, *_cpn;
     double _reported;
+    NSArray *_playlists;            // FTAccountList, nil until they are known
 }
+
+- (void)setItem:(FTItem *)item { _item = item; _playlists = nil; }
 
 - (NSString *)channelId { return _info.channelId ?: _stream.channelId ?: _item.channelId; }
 - (FTItem *)channelItem {
@@ -22,7 +26,11 @@
 - (BOOL)subscribed { return [[FTStore shared] isSubscribed:self.channelId] || ([FTAuth shared].signedIn && _info.subscribed); }
 - (BOOL)liked { return [_info.likeStatus isEqualToString:@"LIKE"]; }
 - (BOOL)disliked { return [_info.likeStatus isEqualToString:@"DISLIKE"]; }
-- (BOOL)saved { return [[FTStore shared] isSaved:_item.itemId]; }
+- (BOOL)saved {
+    if ([[FTStore shared] isSaved:_item.itemId]) return YES;
+    if ([FTAuth shared].signedIn) for (FTAccountList *p in _playlists) if (p.contains) return YES;
+    return NO;
+}
 - (void)tell { if (_changed) _changed(); }
 
 - (void)subscribe {
@@ -65,9 +73,29 @@
 - (void)like { [self setRating:@"LIKE" action:@"like"]; }
 - (void)dislike { [self setRating:@"DISLIKE" action:@"dislike"]; }
 
-- (void)save {
+- (void)saveFrom:(UIView *)key {
     if (!_item.title) _item.title = _stream.title;
-    [[FTStore shared] toggleSaved:_item];
+    if (![FTAuth shared].signedIn) {
+        [[FTStore shared] toggleSaved:_item];
+        [self tell];
+        return;
+    }
+    FTItem *item = _item;
+    __weak FTActions *weak = self;
+    [FTSaveTo askFrom:key item:item playlists:_playlists changed:^(NSArray *playlists) { [weak take:playlists for:item]; }];
+}
+- (void)loadPlaylists {
+    if (![FTAuth shared].signedIn) return;
+    FTItem *item = _item;
+    __weak FTActions *weak = self;
+    [FTAPI playlistsFor:item.itemId completion:^(NSArray *playlists, NSError *e) {
+        FTActions *me = weak;
+        if (playlists && me && !me->_playlists) [me take:playlists for:item];
+    }];
+}
+- (void)take:(NSArray *)playlists for:(FTItem *)item {
+    if (item != _item) return;      // another video plays by now
+    _playlists = playlists;
     [self tell];
 }
 

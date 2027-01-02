@@ -296,6 +296,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
         [self showInfo];
     }];
     [_actions began];
+    [_actions loadPlaylists];
 }
 
 - (void)loadStreamAt:(double)position {
@@ -507,7 +508,7 @@ typedef enum { FTListRelated, FTListQueue, FTListComments } FTList;
 - (void)tapSubscribe { [_actions subscribe]; }
 - (void)tapLike { [_actions like]; }
 - (void)tapDislike { [_actions dislike]; }
-- (void)tapSave { [_actions save]; }
+- (void)tapSave { [_actions saveFrom:_save]; }
 
 #pragma mark Player
 

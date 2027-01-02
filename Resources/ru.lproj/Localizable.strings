@@ -80,6 +80,12 @@
 "Channel" = "Канал";
 "Saved (button)" = "Сохранено";
 "Save" = "Сохранить";
+"Save To" = "Сохранить в";
+"Save To…" = "Сохранить в…";
+"On This iPad" = "На этом iPad";
+"Could not add to the playlist" = "Не удалось добавить в плейлист";
+"Could not remove from the playlist" = "Не удалось убрать из плейлиста";
+"YouTube did not accept the change. Try again later." = "YouTube не принял изменение. Попробуйте позже.";
 "Off" = "Выключены";
 "Search, channels and playback work without signing in; history and subscriptions are then kept on this iPad. You never type your password here: you confirm a code on your phone or computer. Your Google account will list the access as “YouTube on TV”, and you can revoke it there." = "Без входа работают поиск, каналы и просмотр, а история и подписки хранятся на этом iPad. Пароль здесь вводить не нужно: вы подтвердите код на телефоне или компьютере. В аккаунте Google доступ будет назван «YouTube on TV», отозвать его можно там же.";
 "Sign-in failed: %@" = "Ошибка входа: %@";

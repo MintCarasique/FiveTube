@@ -1,4 +1,5 @@
 #import "FTFeedVC.h"
+#import "FTSaveTo.h"
 #import "FTPull.h"
 #import "FTAPI.h"
 #import "FTAuth.h"
@@ -152,6 +153,7 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
         [n addObserver:self selector:@selector(storeChanged) name:FTStoreChanged object:nil];
         [n addObserver:self selector:@selector(queueChanged) name:FTQueueChanged object:nil];
         [n addObserver:self selector:@selector(shortsChanged) name:FTShortsChanged object:nil];
+        [n addObserver:self selector:@selector(playlistChanged:) name:FTPlaylistChanged object:nil];
     }
     return self;
 }
@@ -300,6 +302,9 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 - (void)storeChanged {
     if ([self isLocal]) [self refreshWhenVisible];
     [self updateSubscribe];
+}
+- (void)playlistChanged:(NSNotification *)n {
+    if (_kind == FTFeedPlaylists || [_browseId isEqualToString:[@"VL" stringByAppendingString:n.object]]) [self refreshWhenVisible];
 }
 - (void)queueChanged { if (_kind == FTFeedQueue) [self refreshWhenVisible]; }
 - (void)shortsChanged { if (![self isLocal]) [self refreshWhenVisible]; }
@@ -622,6 +627,11 @@ typedef enum { FTFeedRemote, FTFeedHome, FTFeedSubscriptions, FTFeedHistory, FTF
 }
 - (void)forget { _page = nil; _pages = nil; }
 - (void)shortsChanged { _pages = nil; [super shortsChanged]; }
+- (void)playlistChanged:(NSNotification *)n {
+    for (NSUInteger i = 0; i < [_sections count]; i++)
+        if (((FTFeedVC *)[_sections objectAtIndex:i])->_kind == FTFeedPlaylists) [_pages removeObjectForKey:[NSNumber numberWithUnsignedInteger:i]];
+    [super playlistChanged:n];
+}
 - (void)authChanged:(NSNotification *)n { if (!n.object) _pages = nil; [super authChanged:n]; }
 
 - (void)viewDidLoad {

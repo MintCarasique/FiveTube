@@ -259,6 +259,23 @@ static NSString *FTContinuation(id node) { return FTGetString(node, @"continuati
 }
 @end
 
+@implementation FTAccountList
++ (NSArray *)playlistsWithJSON:(id)json {
+    id all = FTGet(FTFind(json, @"addToPlaylistRenderer"), @"playlists");
+    if (![all isKindOfClass:[NSArray class]]) return nil;
+    NSMutableArray *out = [NSMutableArray array];
+    for (id v in all) {
+        id r = FTGet(v, @"playlistAddToOptionRenderer");
+        FTAccountList *p = [[FTAccountList alloc] init];
+        p.playlistId = FTGetString(r, @"playlistId");
+        p.title = FTText(FTGet(r, @"title"));
+        p.contains = [FTGetString(r, @"containsSelectedVideos") isEqualToString:@"ALL"];
+        if (p.playlistId && p.title) [out addObject:p];
+    }
+    return out;
+}
+@end
+
 @implementation FTWatchInfo
 + (FTWatchInfo *)infoWithJSON:(id)json {
     FTWatchInfo *w = [[FTWatchInfo alloc] init];

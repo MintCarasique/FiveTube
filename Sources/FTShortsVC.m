@@ -86,7 +86,7 @@ static const int kLimit = 480;      // more keeps the A4 busy without a pause, a
     k->_like = [FTDeckKey icon:FTIconLike label:FTStr(@"Like") target:self action:@selector(tapLike)];
     k->_dislike = [FTDeckKey icon:FTIconDislike label:FTStr(@"Dislike") target:self action:@selector(tapDislike)];
     k->_comments = [FTDeckKey icon:FTIconComment label:FTStr(@"Comments") target:self action:@selector(tapComments)];
-    k->_save = [FTDeckKey icon:FTIconBookmark label:FTStr(@"Save") target:self action:@selector(tapSave)];
+    k->_save = [FTDeckKey icon:FTIconBookmark label:FTStr(@"Save") target:self action:@selector(tapSave:)];
     return k;
 }
 
@@ -499,7 +499,7 @@ static const int kLimit = 480;      // more keeps the A4 busy without a pause, a
 - (void)tapFull { [self setFull:!_full]; }
 - (void)tapLike { [[self current] like]; }
 - (void)tapDislike { [[self current] dislike]; }
-- (void)tapSave { [[self current] save]; }
+- (void)tapSave:(FTDeckKey *)key { [[self current] saveFrom:key]; }
 - (void)tapSubscribe { [[self current] subscribe]; }
 - (void)tapComments {
     _showsComments = _full ? YES : ![self commentsShown];

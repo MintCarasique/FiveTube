@@ -61,6 +61,9 @@ void FTDrawIcon(FTIcon icon, CGRect box, UIColor *color);
 @interface FTMenu : NSObject
 + (void)showFrom:(UIView *)anchor title:(NSString *)title options:(NSArray *)options selected:(NSInteger)selected
           choose:(void (^)(NSInteger index))block closed:(void (^)(void))closed;
+// The same popover around a list of its own, which says when its number of rows changes.
++ (void)showFrom:(UIView *)anchor page:(UITableViewController *)page rows:(NSUInteger)rows closed:(void (^)(void))closed;
++ (void)fit:(UITableViewController *)page rows:(NSUInteger)rows;
 // Plain buttons by number; -1 is the red one below them.
 + (void)askFrom:(UIView *)anchor title:(NSString *)title buttons:(NSArray *)buttons destructive:(NSString *)destructive choose:(void (^)(NSInteger index))block;
 + (void)confirmFrom:(UIView *)anchor title:(NSString *)title button:(NSString *)button action:(void (^)(void))block;

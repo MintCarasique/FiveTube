@@ -1,4 +1,6 @@
 #import "FTQueueView.h"
+#import "FTAuth.h"
+#import "FTSaveTo.h"
 #import "FTCore.h"
 #import "FTDeck.h"
 #import "FTQueue.h"
@@ -420,8 +422,9 @@ static NSString *Clock(double time) {
 + (void)askFrom:(UIView *)card item:(FTItem *)item playing:(FTItem *)playing removal:(NSString *)removal action:(void (^)(void))block {
     BOOL waits = [[FTQueue shared] waits:item.itemId];
     void (^action)(void) = [block copy];
-    [FTMenu askFrom:card title:item.title buttons:[NSArray arrayWithObject:waits ? FTStr(@"Remove from Queue") : FTStr(@"Add to Queue")] destructive:removal choose:^(NSInteger i) {
+    [FTMenu askFrom:card title:item.title buttons:[NSArray arrayWithObjects:waits ? FTStr(@"Remove from Queue") : FTStr(@"Add to Queue"), [FTAuth shared].signedIn ? FTStr(@"Save To…") : nil, nil] destructive:removal choose:^(NSInteger i) {
         if (i < 0) action();
+        else if (i == 1) [FTSaveTo askFrom:card item:item playlists:nil changed:nil];
         else if (waits) [[FTQueue shared] remove:item.itemId];
         else [[FTQueue shared] add:item playing:playing];
     }];

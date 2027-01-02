@@ -45,6 +45,13 @@ typedef enum { FTItemVideo, FTItemChannel, FTItemPlaylist } FTItemKind;
 - (void)append:(FTPage *)next;
 @end
 
+// A playlist of the account, and whether the video asked about is in it.
+@interface FTAccountList : NSObject
+@property (nonatomic, copy) NSString *playlistId, *title;
+@property (nonatomic) BOOL contains;
++ (NSArray *)playlistsWithJSON:(id)json;     // nil when the answer is something else
+@end
+
 @interface FTWatchInfo : NSObject
 @property (nonatomic, copy) NSString *title, *views, *date, *details, *channel, *channelId, *subscribers, *avatar, *likeStatus, *likes, *commentsToken, *commentCount;
 @property (nonatomic) BOOL subscribed;
